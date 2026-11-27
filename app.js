@@ -11,6 +11,7 @@ const hz = f => f.toFixed(1).replace('.', ',');
 const ICON = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',
   stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  rec: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#ff3b30"/></svg>',
   speak: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg>',
@@ -26,7 +27,8 @@ const DEFAULTS = {
   ear: { right: 0, total: 0, best: 0 },
   settings: { strings: 4, hName: false, small: false },
   metro: { bpm: 80, beats: 4, sub: 1, accent: true, trainer: false, tStep: 5, tBars: 4, tMax: 140 },
-  fb: { mode: 'tap', root: 9, scale: 'molpent' }
+  fb: { mode: 'tap', root: 9, scale: 'molpent' },
+  rec: { mode: 'hp', cal: { hp: null, sp: null }, best: {} }
 };
 let S;
 function load() {
@@ -151,7 +153,7 @@ function pluck(m, when, dur = 1.2, vel = 0.8) {
   src.start(t); src.stop(end);
   lastVoice = { g, src, end };
 }
-function click(when, level) {
+function click(when, level, dest) {
   const c = ctx; if (!c) return;
   const o = c.createOscillator(), g = c.createGain();
   o.type = 'sine';
@@ -160,7 +162,7 @@ function click(when, level) {
   g.gain.setValueAtTime(0, when);
   g.gain.linearRampToValueAtTime(v, when + 0.001);
   g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
-  o.connect(g); g.connect(master); o.start(when); o.stop(when + 0.06);
+  o.connect(g); g.connect(dest || master); o.start(when); o.stop(when + 0.06);
 }
 class Clock {
   constructor(tick) { this.tick = tick; this.timer = null; }
@@ -240,7 +242,7 @@ function playTab(events, o) {
 }
 
 function makeTab(el, events) {
-  let hi = -1, lastW = 0;
+  let hi = -1, lastW = 0, res = {};
   function draw() {
     const W = Math.max(260, el.clientWidth || 320); lastW = W;
     const tun = TUNING().slice().reverse();               // visoka žica gore
@@ -277,10 +279,11 @@ function makeTab(el, events) {
     el.innerHTML = s + '</svg>';
     mark();
   }
-  function mark() { $$('.tn', el).forEach(g => g.classList.toggle('on', +g.dataset.i === hi)); }
+  const RC = ['ok', 'close', 'miss', 'wrong'];
+  function mark() { $$('.tn', el).forEach(g => { const i = +g.dataset.i; g.classList.toggle('on', i === hi); RC.forEach(c => g.classList.toggle('r-' + c, res[i] === c)); }); }
   const ro = new ResizeObserver(() => { if (Math.abs((el.clientWidth || 0) - lastW) > 4) draw(); });
   ro.observe(el); draw();
-  return { hi(i) { hi = i; mark(); }, draw };
+  return { hi(i) { hi = i; mark(); }, paint(r) { res = r || {}; mark(); }, draw };
 }
 
 /* ---------------- Vrat (fretboard) ---------------- */
@@ -571,7 +574,7 @@ function viewLesson(v, id) {
         <div class="ex-head"><h3 data-say="e${k}">${esc(e.t)}</h3><small>preporuka ${e.bpm} BPM</small></div>
         <button class="ex-say" data-k="${k}" hidden>${ICON.speak}<span>Objasni</span></button>
         <p class="ex-desc">${esc(e.d)}</p>
-        <div class="tab"></div>
+        <div class="tabwrap"><div class="tab"></div><div class="bigcount" hidden></div></div>
         <div class="mini-fb fb"></div>
         <div class="ex-ctrl">
           <button class="btn primary play" aria-label="Sviraj vježbu">${ICON.play}<span>Sviraj</span></button>
@@ -582,11 +585,19 @@ function viewLesson(v, id) {
           </div>
         </div>
         <p class="countin" aria-live="polite"></p>
+        <div class="rec">
+          <div class="rec-bar">
+            <button type="button" class="btn rec-btn">${ICON.rec}<span>Snimaj me</span></button>
+            <div class="seg rec-mode" role="group" aria-label="Način snimanja"><button type="button" data-v="hp">Slušalice</button><button type="button" data-v="sp">Bez slušalica</button></div>
+          </div>
+          <p class="rec-msg" aria-live="polite"></p>
+          <div class="rec-res" hidden></div>
+        </div>
       </div>`).join('')}
     <div class="done-row" data-say="x"><button class="btn big wide" id="btnDone"></button></div>
     <nav class="pager">${prev ? `<a href="#lekcija-${prev.id}">← ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a href="#lekcija-${next.id}">${esc(next.title)} →</a>` : ''}</nav>`;
 
-  let cur = null;
+  let cur = null; const recs = [];
   $$('.ex', v).forEach((el, k) => {
     const e = L.ex[k], events = parseTab(e.n);
     const tab = makeTab($('.tab', el), events);
@@ -611,6 +622,7 @@ function viewLesson(v, id) {
     };
     const start = () => {
       if (cur) cur.stopUI();
+      stopRec(); recs.forEach(r => r.stop());
       if (!audio()) return;
       voice.stop();
       practiced(); wake(true);
@@ -626,6 +638,7 @@ function viewLesson(v, id) {
     btn.addEventListener('click', () => { if (cur && cur.k === k) stop(); else start(); });
     rng.addEventListener('input', () => { out.textContent = rng.value; });
     rng.addEventListener('change', () => { if (cur && cur.k === k) { stop(); start(); } });
+    recs.push(mountRec(el, L, k, e, events, tab));
   });
 
   const bd = $('#btnDone', v);
@@ -635,9 +648,9 @@ function viewLesson(v, id) {
     if (S.done[id]) delete S.done[id]; else { S.done[id] = Date.now(); practiced(); toast(next ? 'Bravo! Sljedeća: ' + next.title : 'Bravo! Završio si sve lekcije.'); }
     save(); paint();
   });
-  stopAllPlayback = () => { if (cur) cur.stopUI(); };
+  stopAllPlayback = () => { if (cur) cur.stopUI(); stopRec(); recs.forEach(r => r.stop()); };
   const unCoach = mountCoach(v, L);
-  return () => { if (cur) cur.stopUI(); wake(false); unCoach(); };
+  return () => { if (cur) cur.stopUI(); recs.forEach(r => r.destroy()); mic.close(); wake(false); unCoach(); };
 }
 
 /* ---------------- Pogled: vrat ---------------- */
@@ -1090,6 +1103,12 @@ function statsView(b) {
       <ul class="ulist">${UNITS.map((u, ui) => { const ls = LESSONS.filter(l => l.u === ui); return `<li><span>${esc(u)}</span><span>${ls.filter(l => S.done[l.id]).length}/${ls.length}</span></li>`; }).join('')}</ul>
     </section>
     <section class="card">
+      <div class="unit-head"><h2>Snimke</h2><small>najbolji rezultat ritma</small></div>
+      ${(() => { const rows = Object.values(S.rec.best).filter(r => r && LESSONS.find(l => l.id === r.lesson)).sort((p, q) => q.at - p.at);
+        return rows.length ? `<ul class="ulist">${rows.map(r => { const l = LESSONS.find(x => x.id === r.lesson), ex = l.ex[r.ex]; return `<li><span>${esc(ex ? ex.t : l.title)} <small>· lekcija ${l.id}</small></span><span>${r.score}% · ${r.tries}×</span></li>`; }).join('')}</ul>`
+          : '<p class="hint">Još nema snimki. U bilo kojoj vježbi dodirni <b>Snimaj me</b> i aplikacija će ti ocijeniti ritam i note.</p>'; })()}
+    </section>
+    <section class="card">
       <h2>Kvizovi</h2>
       <ul class="ulist">
         <li><span>Koja nota? – točnost</span><span>${pct(S.quiz)} · najbolji niz ${S.quiz.best}</span></li>
@@ -1112,6 +1131,7 @@ function openSettings() {
       <label class="row"><span>Zvuk za mali zvučnik<small>Tonovi oktavu više – bolje se čuju na mobitelu.</small></span><input type="checkbox" class="switch" id="stSmall"></label>
       ${installEvt ? '<div class="row"><span>Instaliraj aplikaciju<small>Radi i bez interneta.</small></span><button class="btn primary" id="stInst">Instaliraj</button></div>' : ''}
       <p class="hint">Na iPhoneu aplikaciju instaliraš preko <b>Dijeli → Dodaj na početni zaslon</b>. Ako ne čuješ zvuk, provjeri prekidač za tihi način rada.</p>
+      <div class="row"><span>Kalibracija snimanja<small>${S.rec.cal.hp != null || S.rec.cal.sp != null ? 'Spremljena – obriši ako promijeniš slušalice ili mobitel.' : 'Još nije napravljena.'}</small></span><button class="btn" id="stCal">Obriši</button></div>
       <div class="row"><span>Napredak<small>Briše lekcije, niz i rezultate.</small></span><button class="btn" id="stReset">Obriši</button></div>
       <button class="btn primary wide" id="stClose" style="margin-top:12px">Gotovo</button>
     </div>`;
@@ -1127,10 +1147,11 @@ function openSettings() {
   $('#stSmall', sh).addEventListener('change', e => { S.settings.small = e.target.checked; save(); pluck(33, null, 1); });
   const inst = $('#stInst', sh);
   if (inst) inst.addEventListener('click', async () => { installEvt.prompt(); try { await installEvt.userChoice; } catch (e) { /* */ } installEvt = null; inst.closest('.row').remove(); });
+  $('#stCal', sh).addEventListener('click', e => { S.rec.cal = { hp: null, sp: null }; save(); changed = true; e.target.textContent = 'Obrisano'; e.target.disabled = true; });
   let armed = false;
   $('#stReset', sh).addEventListener('click', e => {
     if (!armed) { armed = true; e.target.textContent = 'Sigurno? Dodirni opet'; e.target.classList.add('primary'); return; }
-    const keep = S.settings; S = JSON.parse(JSON.stringify(DEFAULTS)); S.settings = keep; save(); changed = true;
+    const keep = S.settings, keepCal = S.rec.cal; S = JSON.parse(JSON.stringify(DEFAULTS)); S.settings = keep; S.rec.cal = keepCal; save(); changed = true;
     e.target.textContent = 'Obrisano'; e.target.disabled = true; e.target.classList.remove('primary');
   });
   const close = () => { sh.hidden = true; sh.innerHTML = ''; document.removeEventListener('keydown', onEsc); $('#btnSettings').focus(); if (changed) route(); };
@@ -1139,6 +1160,351 @@ function openSettings() {
   $('.sheet-back', sh).addEventListener('click', close);
   $('#stClose', sh).addEventListener('click', close);
   paint(); $('#stClose', sh).focus();
+}
+
+/* ---------------- Snimanje i ocjena sviranja ----------------
+   Mikrofon → AudioWorklet (točno vrijeme svakog uzorka) → detekcija početka nota
+   → usporedba s očekivanim trenucima (uz kalibraciju kašnjenja) → provjera visine tona. */
+const mic = {
+  stream: null, src: null, node: null, sink: null, onChunk: null, wl: false,
+  async open() {
+    if (this.stream && this.stream.active && this.node) return;
+    const c = audio(); if (!c) throw new Error('noaudio');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('x'), { name: 'NotSupported' });
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    this.src = c.createMediaStreamSource(this.stream);
+    this.sink = c.createGain(); this.sink.gain.value = 0; this.sink.connect(c.destination);
+    if (c.audioWorklet && window.AudioWorkletNode) {
+      try {
+        if (!this.wl) {
+          const code = `class R extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0;this.t=0}
+process(i){const ch=i[0]&&i[0][0];if(ch){if(this.n===0)this.t=currentTime;let k=0;while(k<ch.length){const m=Math.min(ch.length-k,2048-this.n);
+this.b.set(ch.subarray(k,k+m),this.n);this.n+=m;k+=m;if(this.n===2048){this.port.postMessage({t:this.t,d:this.b.slice(0)});this.n=0;this.t=currentTime+k/sampleRate;}}}return true}}
+registerProcessor('rec-tap',R);`;
+          const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+          await c.audioWorklet.addModule(url); this.wl = true;
+        }
+        this.node = new AudioWorkletNode(c, 'rec-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+        this.node.port.onmessage = e => { if (this.onChunk) this.onChunk(e.data.t, e.data.d); };
+      } catch (e) { this.node = null; }
+    }
+    if (!this.node) {
+      const sp = c.createScriptProcessor(2048, 1, 1);
+      sp.onaudioprocess = e => { if (this.onChunk) this.onChunk(e.playbackTime - 4096 / c.sampleRate, e.inputBuffer.getChannelData(0).slice(0)); };
+      this.node = sp;
+    }
+    this.src.connect(this.node); this.node.connect(this.sink);
+  },
+  inLatency() { try { const s = this.stream.getAudioTracks()[0].getSettings(); return typeof s.latency === 'number' ? s.latency : 0.012; } catch (e) { return 0.012; } },
+  close() {
+    try { if (this.src) this.src.disconnect(); if (this.node) this.node.disconnect(); if (this.sink) this.sink.disconnect(); } catch (e) { /* */ }
+    if (this.stream) this.stream.getTracks().forEach(t => t.stop());
+    this.stream = this.src = this.node = this.sink = null; this.onChunk = null;
+  }
+};
+function micErr(err) {
+  return err && err.name === 'NotAllowedError'
+    ? '<b>Pristup mikrofonu je odbijen.</b> Dopusti mikrofon u postavkama preglednika za ovu stranicu.'
+    : '<b>Mikrofon ovdje nije dostupan.</b> Snimanje radi na tvojoj stranici (npr. 2lmf.github.io/sharkbass) – unutar pregleda u Claudeu mikrofon je blokiran.';
+}
+function makeTake() {
+  const chunks = [];
+  return {
+    push(t, d) { chunks.push({ t, d }); },
+    build(sr) {
+      if (!chunks.length) return null;
+      const t0 = chunks[0].t, last = chunks[chunks.length - 1];
+      const len = Math.round((last.t - t0) * sr) + last.d.length, x = new Float32Array(len);
+      for (const c of chunks) { const i = Math.round((c.t - t0) * sr); if (i >= 0 && i + c.d.length <= len) x.set(c.d, i); }
+      return { x, t0 };
+    }
+  };
+}
+// Snimanje uz odbrojavanje: zvučni klikovi (slušalice) ili samo vizualni puls (bez slušalica)
+function capture(o) {
+  const c = audio(), take = makeTake(), spb = 60 / o.bpm;
+  const out = c.createGain(); out.connect(master);
+  mic.onChunk = (t, d) => take.push(t, d);
+  const T0 = c.currentTime + 0.4, start = T0 + 4 * spb;
+  for (let k = 0; k < 4; k++) { if (o.clicks) click(T0 + k * spb, k === 0 ? 2 : 1, out); const n = 4 - k; vis(T0 + k * spb, () => o.onBeat(k, true, n)); }
+  for (let b = 0; b < o.totalBeats; b++) { const t = start + b * spb; if (o.clicks) click(t, b % 4 === 0 ? 2 : 1, out); vis(t, () => o.onBeat(b, false)); }
+  o.notes.forEach((nb, i) => vis(start + nb * spb, () => o.onNote(i)));
+  const end = start + o.totalBeats * spb + 0.8;
+  let cancelled = false, iv = null;
+  const promise = new Promise(res => {
+    iv = setInterval(() => {
+      if (cancelled || c.currentTime > end) { clearInterval(iv); mic.onChunk = null; try { out.disconnect(); } catch (e) { /* */ } res({ take, start, spb, cancelled }); }
+    }, 40);
+  });
+  return { promise, cancel() { cancelled = true; clearVis(); } };
+}
+// Detekcija početka nota: skok energije u niskom pojasu (<900 Hz, prozor 40 ms – dulji od perioda
+// najdubljih nota) ili u visokom pojasu (druga derivacija – udarac prsta, prozor 10 ms). Okviri su indeksirani krajem prozora.
+function detectOnsets(x, sr, noiseEnd) {
+  const n = x.length, hop = Math.max(64, Math.round(sr * 0.005));
+  const wH = Math.round(sr * 0.01);
+  const a = Math.exp(-2 * Math.PI * 900 / sr);
+  // niski pojas: kvadrat signala zaglađen dvjema kutijama od 20 ms (trokutasti prozor od 40 ms)
+  // – tako energija ne "valja" ni na najdubljim notama
+  const PH = new Float64Array(n + 1), B1 = new Float64Array(n + 1);
+  const w1 = Math.round(sr * 0.02);
+  let y1 = 0, y2 = 0; const P1 = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    y1 += (1 - a) * (x[i] - y1); y2 += (1 - a) * (y1 - y2);
+    const h = i > 1 ? x[i] - 2 * x[i - 1] + x[i - 2] : 0; // druga derivacija: ističe udarac prsta, guši niske tonove
+    P1[i + 1] = P1[i] + y2 * y2; PH[i + 1] = PH[i] + h * h;
+  }
+  for (let i = 1; i <= n; i++) B1[i] = B1[i - 1] + (i >= w1 ? (P1[i] - P1[i - w1]) / w1 : 0);
+  const f0 = Math.ceil((2 * w1) / hop), nF = Math.floor(n / hop);
+  if (nF - f0 < 10) return [];
+  const EL = new Float32Array(nF), EH = new Float32Array(nF), tot = new Float32Array(nF);
+  for (let f = f0; f < nF; f++) {
+    const e = f * hop;
+    EL[f] = Math.sqrt(Math.max(0, B1[e] - B1[e - w1]) / w1);
+    EH[f] = Math.sqrt(Math.max(0, PH[e] - PH[e - wH]) / wH);
+    tot[f] = EL[f] + EH[f];
+  }
+  const sorted = a2 => Array.from(a2).sort((p, q) => p - q);
+  const nfEnd = Math.min(nF, Math.max(0, Math.floor(noiseEnd * sr / hop)));
+  let floor = nfEnd - f0 > 20 ? sorted(tot.subarray(f0, nfEnd))[Math.floor((nfEnd - f0) * 0.9)] : sorted(tot.subarray(f0))[Math.floor((nF - f0) * 0.1)];
+  floor = Math.max(floor || 0, 2e-4);
+  let peakAll = 0, peakH = 0; for (let f = f0; f < nF; f++) { if (tot[f] > peakAll) peakAll = tot[f]; if (EH[f] > peakH) peakH = EH[f]; }
+  const gate = Math.max(floor * 2.5, peakAll * 0.04), gateH = Math.max(floor * 2, peakH * 0.1);
+  const lg = v => Math.log(v + floor * 0.5);
+  const flux = new Float32Array(nF), fh = new Float32Array(nF);
+  for (let f = f0 + 4; f < nF; f++) {
+    const dl = lg(EL[f]) - lg(EL[f - 4]);
+    fh[f] = EH[f] > gateH ? lg(EH[f]) - lg(EH[f - 2]) : 0;
+    flux[f] = Math.max(0, dl, 0.8 * fh[f]);
+  }
+  const out = [], minGap = Math.round(0.08 * sr / hop), Lw = Math.round(0.25 * sr / hop);
+  for (let f = f0 + 6; f < nF - 3; f++) {
+    const v = flux[f];
+    if (v < 0.5 || v < flux[f - 1] || v < flux[f + 1] || v < flux[f - 2] || v < flux[f + 2]) continue;
+    const loc = sorted(flux.subarray(Math.max(0, f - Lw), Math.min(nF, f + Lw)));
+    if (v < loc[loc.length >> 1] + 0.45) continue;
+    let mx = 0; for (let k = f; k < Math.min(nF, f + 8); k++) if (tot[k] > mx) mx = tot[k];
+    if (mx < gate) continue;
+    let before = 1e9; for (let k = Math.max(f0, f - 6); k <= f - 1; k++) if (tot[k] < before) before = tot[k];
+    if (mx < before * 1.3 && fh[f] < 1) continue;
+    // vrijeme: oštar udarac prsta (visoki pojas) ako postoji, inače početak porasta energije
+    let t, bh = -1, bv = 0.6;
+    for (let k = Math.max(f0 + 4, f - 10); k <= Math.min(nF - 1, f + 2); k++) if (fh[k] > bv) { bv = fh[k]; bh = k; }
+    if (bh >= 0) { let g = bh; while (g > bh - 3 && fh[g - 1] > 0.3) g--; t = (g * hop) / sr - 0.005; }
+    else {
+      let g = f; const lt = k => Math.log(tot[k] + floor * 0.5);
+      while (g > f - 14 && g > f0 + 1 && lt(g) - lt(g - 1) > 0.03) g--;
+      t = (g * hop) / sr;
+    }
+    const prev = out[out.length - 1];
+    if (prev && f - prev.f < minGap) { if (v > prev.v) out[out.length - 1] = { f, t, v }; continue; }
+    out.push({ f, t, v });
+  }
+  return out;
+}
+// Usporedba snimljenih nota s očekivanima
+function scoreTake(onsets, exp, x, sr) {
+  const used = new Set(), res = [];
+  exp.forEach((e, j) => {
+    const gp = j > 0 ? e.t - exp[j - 1].t : 1, gn = j < exp.length - 1 ? exp[j + 1].t - e.t : 1;
+    const w = Math.min(0.18, Math.max(0.06, 0.5 * Math.min(gp, gn)));
+    let best = -1, bd = 1e9;
+    onsets.forEach((o, k) => { if (used.has(k)) return; const d = Math.abs(o.t - e.t); if (d <= w && d < bd) { bd = d; best = k; } });
+    if (best < 0) { res.push({ i: e.i, bar: e.bar, cls: 'miss' }); return; }
+    used.add(best);
+    const o = onsets[best], dev = (o.t - e.t) * 1000;
+    let cls = Math.abs(dev) <= 50 ? 'ok' : 'close', pitch = null;
+    // visina tona: dva neovisna mjerenja; "kriva nota" samo ako se oba slažu
+    const until = Math.min(gn, 0.45) - 0.03, votes = [];
+    for (const [a0, a1] of [[0.035, 0.15], [0.1, 0.26]]) {
+      const e1 = Math.min(a1, until); if (e1 - a0 < 0.06) continue;
+      const s0 = Math.floor((o.t + a0) * sr), s1 = Math.floor((o.t + e1) * sr);
+      if (s0 < 0 || s1 > x.length) continue;
+      const seg = x.slice(s0, s1); let pk = 0;
+      for (let i = 0; i < seg.length; i++) { const v = Math.abs(seg[i]); if (v > pk) pk = v; }
+      if (!pk) continue;
+      for (let i = 0; i < seg.length; i++) seg[i] *= 0.5 / pk;
+      const f = yin(seg, sr);
+      if (f > 0) { const md = 69 + 12 * Math.log2(f / 440), diff = ((md - e.midi) % 12 + 18) % 12 - 6; votes.push(Math.abs(diff) <= 0.7); }
+    }
+    if (votes.length) pitch = votes.length === 2 ? (votes[0] || votes[1]) : (votes[0] ? true : null);
+    if (pitch === false) cls = 'wrong';
+    res.push({ i: e.i, bar: e.bar, cls, dev, pitch });
+  });
+  const first = exp.length ? exp[0].t : 0, lastT = exp.length ? exp[exp.length - 1].t : 0;
+  const extras = onsets.filter((o, k) => !used.has(k) && o.t > first - 0.2 && o.t < lastT + 0.4).length;
+  const cnt = c => res.filter(r => r.cls === c).length;
+  const ok = cnt('ok'), close = cnt('close'), miss = cnt('miss'), wrong = cnt('wrong'), N = res.length || 1;
+  const devs = res.filter(r => r.dev != null && r.cls !== 'wrong').map(r => r.dev);
+  const mean = devs.length ? devs.reduce((p, q) => p + q, 0) / devs.length : 0;
+  const sd = devs.length > 1 ? Math.sqrt(devs.reduce((p, q) => p + (q - mean) ** 2, 0) / (devs.length - 1)) : 0;
+  return { res, ok, close, miss, wrong, extras, N, mean, sd, score: Math.round(100 * (ok + 0.5 * close) / N) };
+}
+function defaultOffset(mode) {
+  const c = ctx || {};
+  return mode === 'sp' ? mic.inLatency() + 0.05 : (c.outputLatency || 0) + (c.baseLatency || 0) + mic.inLatency() + 0.01;
+}
+let activeRec = null;
+function stopRec() { if (activeRec) activeRec.cancel(); }
+function flash(el, acc) {
+  el.classList.remove('flash', 'flash-acc'); void el.offsetWidth;
+  el.classList.add(acc ? 'flash-acc' : 'flash');
+  setTimeout(() => el.classList.remove('flash', 'flash-acc'), 120);
+}
+function tipText(sc, calibrated) {
+  const t = [];
+  if (sc.miss > sc.N * 0.3) t.push('Dosta nota nisam čuo – sviraj malo jače ili približi mobitel basu.');
+  if (sc.mean < -20) t.push(`U prosjeku žuriš ${Math.round(-sc.mean)} ms – opusti se i pričekaj klik.`);
+  else if (sc.mean > 20) t.push(`U prosjeku kasniš ${Math.round(sc.mean)} ms – sviraj odlučnije, točno na klik.`);
+  else if (sc.ok + sc.close > 0) t.push('Tempo ti je stabilan – nema žurenja ni kasnjenja.');
+  if (sc.sd > 45) t.push('Note su ti još neujednačene; probaj vježbu sporije.');
+  if (sc.wrong) t.push(`${sc.wrong} ${sc.wrong === 1 ? 'nota zvuči' : 'note zvuče'} kao krivi ton – provjeri prag i štim.`);
+  if (sc.extras > 2) t.push('Čujem i nekoliko viška nota – priguši žice koje ne sviraš.');
+  if (!calibrated) t.push('Bez kalibracije ocjena ritma je okvirna.');
+  return t.join(' ');
+}
+function problemBars(sc) {
+  const m = new Map();
+  sc.res.forEach(r => { if (r.cls !== 'ok') m.set(r.bar + 1, (m.get(r.bar + 1) || 0) + 1); });
+  return [...m.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4).map(([b, n]) => `takt ${b} (${n} ${n === 1 ? 'nota' : 'note'})`);
+}
+
+// Snimanje unutar jedne vježbe
+function mountRec(el, L, k, e, events, tab) {
+  const box = $('.rec', el), btn = $('.rec-btn', box), msg = $('.rec-msg', box), resEl = $('.rec-res', box), big = $('.bigcount', el), seg = $('.rec-mode', box);
+  const key = L.id + '-' + k;
+  let last = null, playH = null, mine = false;
+  const beatsOf = []; let tb = 0; events.forEach(ev => { beatsOf.push(tb); tb += ev.d; });
+  const info = () => {
+    const cal = S.rec.cal[S.rec.mode], best = S.rec.best[key];
+    msg.innerHTML = (S.rec.mode === 'sp' ? 'Bez slušalica: metronom samo treperi, a aplikacija ništa ne svira dok snimaš.' : 'Sa slušalicama: čuješ metronom, a mikrofon čuje samo tvoj bas.')
+      + (cal == null ? ' <b>Prvo napravi kalibraciju</b> (20 sekundi) za točan rezultat. <button type="button" class="linkbtn" data-a="cal">Kalibriraj</button>'
+                     : ' Kalibrirano ✓ <button type="button" class="linkbtn" data-a="cal">Ponovi kalibraciju</button>')
+      + (best ? ` · najbolje: <b>${best.score}%</b>` : '');
+  };
+  const paintMode = () => { $$('button', seg).forEach(b => b.classList.toggle('on', b.dataset.v === S.rec.mode)); if (!mine) info(); };
+  seg.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b || mine) return; S.rec.mode = b.dataset.v; save(); document.dispatchEvent(new Event('recmode')); });
+  const onMode = () => paintMode();
+  document.addEventListener('recmode', onMode);
+  msg.addEventListener('click', ev => { const b = ev.target.closest('[data-a=cal]'); if (b) run('cal'); });
+  btn.addEventListener('click', () => { if (mine) { stopRec(); return; } run('take'); });
+
+  const setBtn = rec => { btn.innerHTML = rec ? ICON.stop + '<span>Prekini</span>' : ICON.rec + '<span>Snimaj me</span>'; btn.classList.toggle('on', rec); };
+  async function run(kind) {
+    stopRec(); stopAllPlayback(); voice.stop(); stopPlay();
+    if (!audio()) return;
+    try { await mic.open(); } catch (err) { msg.innerHTML = micErr(err); return; }
+    const isCal = kind === 'cal', mode = S.rec.mode;
+    const bpm = isCal ? 80 : +$('input[type=range]', el).value, spb = 60 / bpm;
+    const totalBeats = isCal ? 8 : Math.ceil(tb - 1e-9);
+    resEl.hidden = true; tab.paint({}); mine = true; setBtn(true);
+    try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e3) { /* */ }
+    msg.textContent = isCal
+      ? `Kalibracija: odsviraj praznu E žicu točno na svaki ${mode === 'sp' ? 'bljesak' : 'klik'} – 8 puta.`
+      : `Snimam… sviraj zajedno s ${mode === 'sp' ? 'bljeskovima' : 'klikovima'}.`;
+    const ctl = capture({
+      bpm, totalBeats, clicks: mode === 'hp', notes: isCal ? [] : beatsOf,
+      onBeat: (i, count, n) => { flash(el, i % 4 === 0); if (count) { big.hidden = false; big.textContent = n; } else big.hidden = true; },
+      onNote: i => { if (!isCal) tab.hi(i); }
+    });
+    activeRec = { cancel: () => ctl.cancel() };
+    practiced(); wake(true);
+    const r = await ctl.promise;
+    activeRec = null; mine = false; wake(false); big.hidden = true; tab.hi(-1); setBtn(false);
+    if (r.cancelled) { info(); return; }
+    const sr = ctx.sampleRate, rec = r.take.build(sr);
+    if (!rec || rec.x.length < sr) { msg.textContent = 'Snimka je prazna – provjeri mikrofon.'; return; }
+    msg.textContent = 'Analiziram…';
+    await new Promise(res => setTimeout(res, 30));
+    const rel = t => t - rec.t0;
+    const onsets = detectOnsets(rec.x, sr, rel(r.start) - 0.15);
+    if (isCal) {
+      const ds = [];
+      for (let i = 0; i < 8; i++) {
+        const T = rel(r.start + i * spb);
+        const o = onsets.find(o2 => o2.t - T > -0.08 && o2.t - T < 0.45);
+        if (o) ds.push(o.t - T);
+      }
+      ds.sort((p, q) => p - q);
+      const med = ds.length ? ds[ds.length >> 1] : 0;
+      const mad = ds.length ? [...ds].map(d => Math.abs(d - med)).sort((p, q) => p - q)[ds.length >> 1] : 1;
+      if (ds.length >= 5 && mad <= 0.035) {
+        S.rec.cal[mode] = med; save(); info();
+        msg.insertAdjacentHTML('afterbegin', `<b class="okc">Kalibracija gotova ✓ – kašnjenje ${Math.round(med * 1000)} ms.</b> `);
+      } else {
+        info();
+        msg.insertAdjacentHTML('afterbegin', `<b class="badc">Kalibracija nije uspjela</b> (prepoznato ${ds.length} od 8). Sviraj jasno, jednom na svaki ${mode === 'sp' ? 'bljesak' : 'klik'}, i pokušaj ponovno. `);
+      }
+      return;
+    }
+    const calibrated = S.rec.cal[mode] != null;
+    const off = calibrated ? S.rec.cal[mode] : defaultOffset(mode);
+    const exp = [];
+    events.forEach((ev, i) => { if (!ev.rest) exp.push({ i, t: rel(r.start + beatsOf[i] * spb) + off, midi: evMidi(ev), bar: Math.floor(beatsOf[i] / 4 + 1e-9) }); });
+    const sc = scoreTake(onsets, exp, rec.x, sr);
+    if (window.__basDebug) window.__basDebug({ onsets: onsets.map(o => o.t), exp: exp.map(x => x.t), res: sc.res });
+    last = { rec, r, off, spb, exp, sc, bpm, mode, calibrated, totalBeats };
+    const map = {}; sc.res.forEach(x => { map[x.i] = x.cls; }); tab.paint(map);
+    const prev = S.rec.best[key];
+    const rec2 = { score: Math.max(sc.score, prev ? prev.score : 0), tries: (prev ? prev.tries : 0) + 1, at: Date.now(), lesson: L.id, ex: k };
+    S.rec.best[key] = rec2; save();
+    if (prev && sc.score > prev.score) toast('Novi rekord: ' + sc.score + '%!');
+    showResult();
+    info();
+  }
+  function showResult() {
+    const { sc, calibrated } = last;
+    const col = sc.score >= 85 ? 'okc' : sc.score >= 60 ? 'midc' : 'badc';
+    const pb = problemBars(sc);
+    resEl.hidden = false;
+    resEl.innerHTML = `
+      <div class="rr-top"><div class="rr-score ${col}">${sc.score}%</div>
+        <div><b>${sc.score >= 85 ? 'Odlično!' : sc.score >= 60 ? 'Dobro, još malo!' : 'Nastavi vježbati'}</b>
+        <small>${sc.ok} točno · ${sc.close} malo izvan ritma · ${sc.miss} promašeno${sc.wrong ? ' · ' + sc.wrong + ' kriva nota' : ''}</small></div></div>
+      <p class="rr-tip"></p>
+      ${pb.length ? `<p class="rr-bars">Najviše problema: ${pb.join(', ')}</p>` : ''}
+      <div class="legend"><span><i class="lg-ok"></i>točno</span><span><i class="lg-close"></i>malo izvan ritma</span><span><i class="lg-miss"></i>promašeno</span><span><i class="lg-wrong"></i>kriva nota</span></div>
+      <div class="rr-btns">
+        <button type="button" class="btn" data-a="play">${ICON.play}<span>Preslušaj snimku</span></button>
+        <button type="button" class="btn" data-a="again">${ICON.rec}<span>Snimi ponovno</span></button>
+        <button type="button" class="btn" data-a="ai" hidden>Pitaj instruktora</button>
+      </div>`;
+    $('.rr-tip', resEl).textContent = tipText(sc, calibrated);
+    const aiB = $('[data-a=ai]', resEl);
+    capsReady.then(() => { if (caps.sample) aiB.hidden = false; });
+    $('[data-a=play]', resEl).addEventListener('click', playTake);
+    $('[data-a=again]', resEl).addEventListener('click', () => run('take'));
+    aiB.addEventListener('click', () => {
+      const t = Math.round(last.sc.mean);
+      const q = `Upravo sam snimio vježbu „${e.t}” na ${last.bpm} BPM (${last.mode === 'sp' ? 'bez slušalica, vizualni metronom' : 'sa slušalicama'}). Rezultat: ${sc.score}% – ${sc.ok} točno, ${sc.close} malo izvan ritma, ${sc.miss} promašeno${sc.wrong ? ', ' + sc.wrong + ' krivi ton' : ''}${sc.extras ? ', ' + sc.extras + ' viška nota' : ''}. Prosječno odstupanje ${t >= 0 ? '+' : ''}${t} ms (${t < -20 ? 'žurim' : t > 20 ? 'kasnim' : 'stabilno'}), raspršenost ${Math.round(sc.sd)} ms.${pb.length ? ' Najviše problema: ' + pb.join(', ') + '.' : ''} Daj mi konkretan savjet kako da to popravim.`;
+      openChat(L.id, q);
+    });
+  }
+  function playTake() {
+    if (playH) { stopPlay(); return; }
+    const { rec, r, off, spb, exp, totalBeats } = last, c = audio(); if (!c) return;
+    stopAllPlayback(); voice.stop();
+    const sr = c.sampleRate, buf = c.createBuffer(1, rec.x.length, sr), d = buf.getChannelData(0);
+    let pk = 0; for (let i = 0; i < rec.x.length; i++) { const v = Math.abs(rec.x[i]); if (v > pk) pk = v; }
+    const g = pk > 0 ? 0.6 / pk : 1; for (let i = 0; i < d.length; i++) d[i] = rec.x[i] * g;
+    const rel = t => t - rec.t0, skip = Math.max(0, rel(r.start - 4 * spb) - 0.1), P = c.currentTime + 0.1;
+    const out = c.createGain(); out.connect(master);
+    const src = c.createBufferSource(); src.buffer = buf; src.connect(out); src.start(P, skip);
+    const at = t => P + t - skip;
+    for (let b = -4; b < totalBeats; b++) { const tt = at(rel(r.start + b * spb) + off); if (tt >= P) click(tt, b >= 0 && b % 4 === 0 ? 2 : 1, out); }
+    exp.forEach(x => vis(at(x.t), () => tab.hi(x.i)));
+    vis(at(rec.x.length / sr), stopPlay);
+    playH = { src, out };
+    const pb = $('[data-a=play]', resEl); if (pb) pb.innerHTML = ICON.stop + '<span>Stani</span>';
+  }
+  function stopPlay() {
+    if (!playH) return;
+    try { playH.src.stop(); } catch (e2) { /* */ } try { playH.out.disconnect(); } catch (e2) { /* */ }
+    playH = null; clearVis(); tab.hi(-1);
+    const pb = $('[data-a=play]', resEl); if (pb) pb.innerHTML = ICON.play + '<span>Preslušaj snimku</span>';
+  }
+  paintMode();
+  return { stop() { if (mine) stopRec(); stopPlay(); }, destroy() { document.removeEventListener('recmode', onMode); if (mine) stopRec(); stopPlay(); } };
 }
 
 /* ---------------- AI instruktor ----------------
@@ -1299,7 +1665,7 @@ function tabTool(msg) {
     }
   };
 }
-function openChat(lessonId) {
+function openChat(lessonId, autoQ) {
   const L = LESSONS.find(l => l.id === lessonId) || null;
   const key = L ? L.id : 0;
   if (!chats.has(key)) chats.set(key, []);
@@ -1416,7 +1782,8 @@ function openChat(lessonId) {
   $('.sheet-back', sh).addEventListener('click', close);
   $('#chX', sh).addEventListener('click', close);
   chatClose = close;
-  render(); setTimeout(() => inp.focus(), 50);
+  render();
+  if (autoQ) send(autoQ); else setTimeout(() => inp.focus(), 50);
 }
 
 /* ---------------- Toast ---------------- */

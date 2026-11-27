@@ -302,3 +302,34 @@ input[type=checkbox]{accent-color:var(--acc);width:20px;height:20px}
 .composer .btn{width:48px;padding:0}
 .mic.on{background:var(--acc);color:#fff;animation:pulse 1.2s infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 30%,transparent)}}
+
+/* ---------- Snimanje ---------- */
+.ex{position:relative;transition:box-shadow .08s,border-color .08s}
+.ex.flash{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.ex.flash-acc{border-color:var(--acc);box-shadow:0 0 0 4px var(--acc)}
+.tabwrap{position:relative}
+.bigcount{position:absolute;inset:0;display:grid;place-items:center;font:700 56px/1 var(--fd);color:var(--acc);
+  background:color-mix(in srgb,var(--card) 75%,transparent);border-radius:12px;pointer-events:none}
+.rec{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
+.rec-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.rec-btn.on{background:#ff3b30;border-color:#ff3b30;color:#fff}
+.rec-msg{font-size:15px;color:var(--mute);margin:10px 0 0}
+.rec-msg b{color:var(--ink)}
+.linkbtn{border:0;background:none;color:var(--acc2);font-weight:600;padding:0 2px;min-height:32px;cursor:pointer;text-decoration:underline;font-size:15px}
+.okc{color:var(--ok)!important} .midc{color:#d69a00!important} .badc{color:var(--bad)!important}
+.rec-res{margin-top:12px;background:var(--card2);border-radius:16px;padding:14px 16px}
+.rr-top{display:flex;gap:14px;align-items:center}
+.rr-top small{display:block;margin-top:2px}
+.rr-score{flex:none;font:700 56px/1 var(--fd);font-variant-numeric:tabular-nums}
+.rr-tip{margin:10px 0 6px}
+.rr-bars{margin:0 0 8px;font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.lg-ok{background:var(--ok)} .lg-close{background:#f0b429} .lg-miss{background:var(--bad)} .lg-wrong{background:var(--blue)}
+.rr-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.rr-btns .btn[hidden]{display:none}
+.tab .tn.r-ok rect{fill:var(--ok)} .tab .tn.r-ok text{fill:#fff}
+.tab .tn.r-close rect{fill:#f0b429} .tab .tn.r-close text{fill:#111316}
+.tab .tn.r-miss rect{fill:var(--bad)} .tab .tn.r-miss text{fill:#fff}
+.tab .tn.r-wrong rect{fill:var(--blue)} .tab .tn.r-wrong text{fill:#fff}
+.tab .tn.on rect{fill:var(--acc)} .tab .tn.on text{fill:#fff}
