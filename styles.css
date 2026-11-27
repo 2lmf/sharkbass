@@ -73,7 +73,8 @@ main{max-width:760px;margin:0 auto;padding:18px max(4vw,14px) 8px;outline:none}
 .seg button{min-height:40px;padding:0 14px;border:0;border-radius:9px;background:none;font-weight:600;cursor:pointer;color:var(--mute)}
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0 / .18)}
 .seg.wide{display:flex;width:100%}
-.seg.wide button{flex:1;padding:0 6px}
+.seg.wide button{flex:1;padding:0 4px;font-size:15px;white-space:nowrap}
+@media(max-width:400px){#pTabs button{font-size:14px;padding:0 2px}}
 select{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 10px}
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 input[type=checkbox]{accent-color:var(--acc);width:20px;height:20px}
@@ -333,3 +334,49 @@ input[type=checkbox]{accent-color:var(--acc);width:20px;height:20px}
 .tab .tn.r-miss rect{fill:var(--bad)} .tab .tn.r-miss text{fill:#fff}
 .tab .tn.r-wrong rect{fill:var(--blue)} .tab .tn.r-wrong text{fill:#fff}
 .tab .tn.on rect{fill:var(--acc)} .tab .tn.on text{fill:#fff}
+
+/* ---------- Dva instrumenta ---------- */
+.brand em{font-style:normal;color:var(--acc2)}
+.top-r{display:flex;align-items:center;gap:6px}
+.inst-chip{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 10px 0 14px;border-radius:20px;border:1px solid var(--line);
+  background:var(--card);font-weight:600;font-size:15px;cursor:pointer}
+.inst-chip svg{width:18px;height:18px;color:var(--mute)}
+.picker{max-width:560px;margin:4vh auto 0;display:flex;flex-direction:column;gap:14px}
+.picker h1{margin-bottom:0}
+.pick{display:flex;align-items:center;gap:16px;text-align:left;padding:16px 18px;border-radius:20px;border:2px solid var(--line);
+  background:var(--card);cursor:pointer;min-height:104px;transition:border-color .15s,transform .08s}
+.pick:hover,.pick.cur{border-color:var(--acc)}
+.pick:active{transform:scale(.98)}
+.pick svg{width:64px;height:64px;flex:none}
+.pick b{display:block;font:700 28px/1.1 var(--fd)}
+.pick small{display:block;font-size:15px;margin-top:4px}
+/* dijagrami akorda */
+.chordboxes{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px}
+.cbox{display:block}
+.cbox .cbn{font:700 15px var(--fd);fill:var(--ink);text-anchor:middle}
+.cbox .cbl{stroke:var(--mute);stroke-width:1}
+.cbox .cbnut{stroke:var(--ink);stroke-width:3.5}
+.cbox .cbf{font:600 12px var(--fb);fill:var(--mute)}
+.cbox .cbx{font:600 12px var(--fb);fill:var(--mute);text-anchor:middle}
+.cbox .cbo{fill:none;stroke:var(--ink);stroke-width:1.4}
+.cbox .cbd{fill:var(--acc)}
+.tab .cn{fill:var(--acc2);font:700 14px var(--fd);text-anchor:middle}
+.tab .tn:has(.cn) rect{fill:var(--card)}
+/* tonovi akorda na vratu */
+.mk.ct circle{fill:#f0b429}
+.mk.ct text{fill:#111316}
+.sub-seg{margin:14px 0 4px}
+/* pratnja */
+.jam-now{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;align-items:end;margin-bottom:10px}
+.jam-now small{display:block}
+.jam-now b{font:700 clamp(44px,13vw,64px)/1 var(--fd);color:var(--acc2)}
+.jam-now span{font:700 26px/1.1 var(--fd);white-space:nowrap}
+.jam .beats{justify-content:flex-start;margin:6px 0 14px}
+.jam-opts{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:14px;align-items:end}
+.jam-opts label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+.jam-opts select{max-width:100%}
+.jtempo{flex:1;min-width:180px}
+.jtempo span{display:flex;align-items:center;gap:10px}
+.jtempo output{font:700 20px var(--fd);color:var(--ink);min-width:3ch}
+.jam-legend{margin:4px 0 10px}
+.lg-root2{background:var(--acc)} .lg-ct{background:#f0b429} .lg-sc{background:var(--blue)}

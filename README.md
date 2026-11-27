@@ -1,5 +1,13 @@
-# Bas škola
+# SharkGuitars
 
-PWA aplikacija za učenje bas gitare za početnike: 14 lekcija s interaktivnim tabovima, vrat s ljestvicama, metronom s trenerom brzine, štimer preko mikrofona i kvizovi. Radi i bez interneta i može se instalirati na mobitel.
+PWA aplikacija za učenje **basa** (za početnike) i **gitare** (za napredne). Radi i bez interneta i može se instalirati na mobitel.
 
-Pokretanje: uključi GitHub Pages (Settings → Pages → Deploy from a branch → main / root).
+- **Bas – 14 lekcija:** od prvih nota do bluesa.
+- **Gitara – 17 lekcija:** vrat i CAGED, svih 5 pozicija pentatonike, blues ljestvica, dur/mol s 3 note po žici, dorski i miksolidijski modus, trozvuci i obrati, drop-2 septakordi, progresije (I–vi–IV–V, ii–V–I, molski ii–V–i, blues).
+- Interaktivni tabovi s akordima i dijagramima, vrat s ljestvicama i akordima (oznake 1-3-5-7).
+- **Pratnja** za improvizaciju (bas + akordi + ritam) uz prikaz ljestvice i tonova akorda.
+- Metronom s trenerom brzine, štimer, kvizovi (note, intervali, vrste akorda).
+- **Snimanje** s ocjenom ritma i provjerom nota (sa slušalicama ili bez).
+- AI instruktor kad se aplikacija otvori u Claudeu.
+
+Pokretanje: GitHub Pages (Settings → Pages → Deploy from a branch → main / root).

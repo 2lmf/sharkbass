@@ -1,7 +1,7 @@
 'use strict';
 {
 /* =========================================================
-   Bas škola – PWA za učenje bas gitare
+   SharkGuitars – PWA za učenje basa (početnici) i gitare (napredni)
    ========================================================= */
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,32 +20,70 @@ const ICON = {
 
 /* ---------------- Pohrana ---------------- */
 const KEY = 'basskola-v1';
+// Svaki instrument ima svoj profil (napredak, kalibracija…); postavke su zajedničke.
 const DEFAULTS = {
   done: {}, days: {}, last: null, pTab: 'note', aiVoice: false,
   quiz: { right: 0, total: 0, best: 0 },
   find: { right: 0, total: 0, best: 0 },
   ear: { right: 0, total: 0, best: 0 },
+  earc: { right: 0, total: 0, best: 0 },
   settings: { strings: 4, hName: false, small: false },
   metro: { bpm: 80, beats: 4, sub: 1, accent: true, trainer: false, tStep: 5, tBars: 4, tMax: 140 },
-  fb: { mode: 'tap', root: 9, scale: 'molpent' },
-  rec: { mode: 'hp', cal: { hp: null, sp: null }, best: {} }
+  fb: { mode: 'tap', root: 9, scale: 'molpent', qual: '' },
+  rec: { mode: 'hp', cal: { hp: null, sp: null }, best: {} },
+  jam: { prog: 'blues', key: 9, bpm: 90 }
 };
-let S;
-function load() {
-  const d = JSON.parse(JSON.stringify(DEFAULTS));
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (raw && typeof raw === 'object') {
-      for (const k of Object.keys(d)) {
-        if (raw[k] === undefined) continue;
-        if (d[k] && typeof d[k] === 'object') Object.assign(d[k], raw[k]);
-        else d[k] = raw[k];
-      }
+const INSTRUMENTS = ['bass', 'guitar'];
+let R, S;
+function mergeProfile(raw) {
+  const d = JSON.parse(JSON.stringify(DEFAULTS)); delete d.settings;
+  if (raw && typeof raw === 'object') {
+    for (const k of Object.keys(d)) {
+      if (raw[k] === undefined) continue;
+      if (d[k] && typeof d[k] === 'object') Object.assign(d[k], raw[k]);
+      else d[k] = raw[k];
     }
-  } catch (e) { /* bez pohrane */ }
-  S = d;
+  }
+  return d;
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignoriraj */ } }
+function load() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* bez pohrane */ }
+  R = { v: 2, inst: null, settings: JSON.parse(JSON.stringify(DEFAULTS.settings)), profiles: {} };
+  if (raw && raw.v === 2) {
+    Object.assign(R.settings, raw.settings || {});
+    R.inst = INSTRUMENTS.includes(raw.inst) ? raw.inst : null;
+    INSTRUMENTS.forEach(k => { R.profiles[k] = mergeProfile(raw.profiles && raw.profiles[k]); });
+  } else {
+    // stara verzija (samo bas): sav dosadašnji napredak postaje profil basa
+    if (raw && typeof raw === 'object' && raw.settings) Object.assign(R.settings, raw.settings);
+    R.profiles.bass = mergeProfile(raw);
+    R.profiles.guitar = mergeProfile(null);
+  }
+  bind();
+}
+function save() {
+  try {
+    const out = { v: 2, inst: R.inst, settings: R.settings, profiles: {} };
+    INSTRUMENTS.forEach(k => { const p = Object.assign({}, R.profiles[k]); delete p.settings; out.profiles[k] = p; });
+    localStorage.setItem(KEY, JSON.stringify(out));
+  } catch (e) { /* ignoriraj */ }
+}
+const isGtr = () => R && R.inst === 'guitar';
+const INST = () => isGtr()
+  ? { key: 'guitar', name: 'Gitara', gen: 'gitare', loc: 'gitari', acc: 'gitaru', level: 'napredni', frets: 15 }
+  : { key: 'bass', name: 'Bas', gen: 'basa', loc: 'basu', acc: 'bas', level: 'početnik', frets: 12 };
+// poveži aktivni instrument: profil, žice, lekcije
+function bind() {
+  S = R.profiles[R.inst || 'bass']; S.settings = R.settings;
+  LETTER_MIDI = isGtr() ? { E: 40, A: 45, D: 50, G: 55, B: 59, e: 64 } : { B: 23, E: 28, A: 33, D: 38, G: 43 };
+  MIDI_LETTER = {}; Object.entries(LETTER_MIDI).forEach(([l, m]) => { MIDI_LETTER[m] = l; });
+  const B = nn(11), mat = x => JSON.parse(JSON.stringify(x).replaceAll('{B}', B));
+  LESSONS = mat(isGtr() ? GTR_LESSONS : BASS_LESSONS);
+  UNITS = mat(isGtr() ? GTR_UNITS : BASS_UNITS);
+  GOALS = mat(isGtr() ? GTR_GOALS : BASS_GOALS);
+  applyTone();
+}
 const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function practiced() { const k = dayKey(); if (!S.days[k]) { S.days[k] = 1; save(); } }
 function streak() {
@@ -61,21 +99,38 @@ const NATURAL = [0, 2, 4, 5, 7, 9, 11];
 const nn = m => { const n = NAMES[((m % 12) + 12) % 12]; return S.settings.hName && n === 'B' ? 'H' : n; };
 const octOf = m => Math.floor(m / 12) - 1;
 const freq = m => 440 * Math.pow(2, (m - 69) / 12);
-const TUNING = () => S.settings.strings === 5 ? [23, 28, 33, 38, 43] : [28, 33, 38, 43];
-const LETTER_MIDI = { B: 23, E: 28, A: 33, D: 38, G: 43 };
-const MIDI_LETTER = { 23: 'B', 28: 'E', 33: 'A', 38: 'D', 43: 'G' };
+const TUNING = () => isGtr() ? [40, 45, 50, 55, 59, 64] : S.settings.strings === 5 ? [23, 28, 33, 38, 43] : [28, 33, 38, 43];
+let LETTER_MIDI = {}, MIDI_LETTER = {}, LESSONS = [], UNITS = [], GOALS = {};
 const siOf = letter => TUNING().indexOf(LETTER_MIDI[letter]);
-const strName = si => nn(TUNING()[si]);
+const strLabel = m => isGtr() && m === 64 ? 'e' : nn(m);
+const strName = si => strLabel(TUNING()[si]);
+const chordLabel = n => String(n || '').replace(/^B/, () => nn(11)).replace(/b(\d)/g, '♭$1');
 const SCALES = {
   dur: { n: 'Dur', iv: [0, 2, 4, 5, 7, 9, 11] },
   mol: { n: 'Prirodni mol', iv: [0, 2, 3, 5, 7, 8, 10] },
   molpent: { n: 'Mol pentatonika', iv: [0, 3, 5, 7, 10] },
   durpent: { n: 'Dur pentatonika', iv: [0, 2, 4, 7, 9] },
-  blues: { n: 'Blues', iv: [0, 3, 5, 6, 7, 10] }
+  blues: { n: 'Blues', iv: [0, 3, 5, 6, 7, 10] },
+  dorski: { n: 'Dorski', iv: [0, 2, 3, 5, 7, 9, 10] },
+  miks: { n: 'Miksolidijski', iv: [0, 2, 4, 5, 7, 9, 10] },
+  harmmol: { n: 'Harmonijski mol', iv: [0, 2, 3, 5, 7, 8, 11] }
 };
+// akordi: intervali od korijena i oznake tonova
+const QUALS = {
+  '': { n: 'Dur', iv: [0, 4, 7] }, m: { n: 'Mol', iv: [0, 3, 7] }, dim: { n: 'Smanjeni', iv: [0, 3, 6] }, aug: { n: 'Povećani', iv: [0, 4, 8] },
+  '7': { n: '7 (dominantni)', iv: [0, 4, 7, 10] }, maj7: { n: 'maj7', iv: [0, 4, 7, 11] }, m7: { n: 'm7', iv: [0, 3, 7, 10] }, m7b5: { n: 'm7♭5', iv: [0, 3, 6, 10] }
+};
+const IV_LABEL = { 0: '1', 2: '9', 3: '♭3', 4: '3', 5: '11', 6: '♭5', 7: '5', 8: '#5', 9: '6', 10: '♭7', 11: '7' };
+// raspored akorda za pratnju: bas ispod, tonovi akorda u srednjem registru
+function voicing(root, iv) {
+  const pcs = iv.map(i => (root + i) % 12), out = [];
+  let b = 40 + ((root - 40) % 12 + 12) % 12; if (b > 51) b -= 12; out.push(b);
+  pcs.forEach(pc => { let m = 52 + ((pc - 52) % 12 + 12) % 12; if (m <= b) m += 12; out.push(m); });
+  return out.sort((x, y) => x - y);
+}
 
 /* ---------------- Zvuk (Web Audio) ---------------- */
-let ctx = null, master = null, toneF = null;
+let ctx = null, master = null, toneF = null, bodyF = null;
 function audio() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -86,13 +141,51 @@ function audio() {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -6; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.25;
     toneF = ctx.createBiquadFilter(); toneF.type = 'lowpass'; toneF.frequency.value = 3200; toneF.Q.value = 0.5;
-    const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 160; body.Q.value = 1.1; body.gain.value = 3;
+    const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 160; body.Q.value = 1.1; body.gain.value = 3; bodyF = body;
     const air = ctx.createBiquadFilter(); air.type = 'peaking'; air.frequency.value = 900; air.Q.value = 0.8; air.gain.value = -2;
     toneF.connect(body); body.connect(air); air.connect(master); master.connect(comp); comp.connect(ctx.destination);
+    applyTone();
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
 }
+// boja zvuka po instrumentu: bas topao i taman, gitara svjetlija
+function applyTone() {
+  if (!toneF) return;
+  toneF.frequency.value = isGtr() ? 7000 : 3200;
+  bodyF.frequency.value = isGtr() ? 220 : 160; bodyF.gain.value = isGtr() ? 2 : 3;
+}
+// Aditivna sinteza trzane žice akustične gitare: više alikvota, kraći rep, trzalica
+function guitarBuffer(f) {
+  const key = 'g' + Math.round(f * 10);
+  if (toneCache.has(key)) return toneCache.get(key);
+  const sr = ctx.sampleRate, dur = 2.4, len = Math.floor(sr * dur);
+  const buf = ctx.createBuffer(1, len, sr), out = buf.getChannelData(0);
+  const T1 = Math.min(2.2, Math.max(0.7, 2.0 * Math.pow(110 / f, 0.45)));
+  const B = 0.00008, pos = 0.13;
+  for (let k = 1; k <= 24; k++) {
+    const fk = k * f * Math.sqrt(1 + B * k * k);
+    if (fk > 7500) break;
+    const amp = Math.abs(Math.sin(Math.PI * k * pos)) / Math.pow(k, 1.05);
+    const tau = T1 / (1 + 0.75 * Math.pow(k - 1, 1.2));
+    const w = 2 * Math.PI * fk / sr, dec = Math.exp(-1 / (tau * sr)), ph = Math.random() * 0.3;
+    const c1 = 2 * dec * Math.cos(w), c2 = dec * dec, n = Math.min(len, Math.ceil(tau * sr * 11.5));
+    let y2 = amp * Math.sin(ph), y1 = amp * dec * Math.sin(w + ph);
+    out[0] += y2; out[1] += y1;
+    for (let i = 2; i < n; i++) { const y = c1 * y1 - c2 * y2; out[i] += y; y2 = y1; y1 = y; }
+  }
+  // trzalica: kratak, svijetao šum
+  let lp = 0; const nLen = Math.floor(sr * 0.012);
+  for (let i = 0; i < nLen; i++) { lp += 0.35 * ((Math.random() * 2 - 1) - lp); out[i] += lp * 0.5 * Math.exp(-i / (sr * 0.0025)); }
+  const att = Math.floor(sr * 0.002); let peak = 0;
+  for (let i = 0; i < len; i++) { if (i < att) out[i] *= i / att; const a = Math.abs(out[i]); if (a > peak) peak = a; }
+  const g = peak > 0 ? 0.36 / peak : 1;
+  for (let i = 0; i < len; i++) out[i] *= g;
+  toneCache.set(key, buf);
+  if (toneCache.size > 120) toneCache.delete(toneCache.keys().next().value);
+  return buf;
+}
+const toneBuffer = (m, kind) => (kind || (isGtr() ? 'gtr' : 'bass')) === 'gtr' ? guitarBuffer(freq(m)) : bassBuffer(freq(m));
 // Aditivna sinteza trzane žice akustičnog basa: zbroj alikvota koji
 // trnu – viši brže od nižih – plus mekani "udarac" jagodice prsta.
 const toneCache = new Map();
@@ -131,19 +224,23 @@ function bassBuffer(f) {
   if (toneCache.size > 90) toneCache.delete(toneCache.keys().next().value);
   return buf;
 }
-// jednoglasno: nova nota priguši prethodnu, kao što basist prigušuje rukom
-let lastVoice = null;
-function pluck(m, when, dur = 1.2, vel = 0.8) {
+// bas je jednoglasan (nova nota priguši prethodnu, kao što basist prigušuje rukom);
+// gitara prigušuje samo istu žicu, pa akordi i legato zvone.
+const voices = new Map();
+function pluck(m, when, dur = 1.2, vel = 0.8, voiceKey, kind) {
   const c = audio(); if (!c) return;
   const t = Math.max(when == null ? c.currentTime : when, c.currentTime);
-  if (S.settings.small) m += 12;
+  const k = kind || (isGtr() ? 'gtr' : 'bass');
+  if (S.settings.small && k === 'bass' && !isGtr()) m += 12;
+  const vk = k === 'gtr' ? 'g:' + (voiceKey || 'mono') : 'b:mono';
+  const lastVoice = voices.get(vk);
   if (lastVoice && lastVoice.end > t) {
     const pg = lastVoice.g.gain;
     try { if (pg.cancelAndHoldAtTime) pg.cancelAndHoldAtTime(t); else pg.cancelScheduledValues(t); } catch (e) { /* */ }
     pg.setTargetAtTime(0, t, 0.012);
     try { lastVoice.src.stop(t + 0.1); } catch (e) { /* */ }
   }
-  const src = c.createBufferSource(); src.buffer = bassBuffer(freq(m));
+  const src = c.createBufferSource(); src.buffer = toneBuffer(m, k);
   const g = c.createGain();
   g.gain.setValueAtTime(vel, t);
   g.gain.setValueAtTime(vel, t + Math.max(0.02, dur - 0.08));
@@ -151,7 +248,11 @@ function pluck(m, when, dur = 1.2, vel = 0.8) {
   src.connect(g); g.connect(toneF);
   const end = t + dur + 0.35;
   src.start(t); src.stop(end);
-  lastVoice = { g, src, end };
+  voices.set(vk, { g, src, end });
+}
+// akord: trzaj od najdeblje prema najtanjoj žici
+function strum(notes, when, dur, vel = 0.5, kind) {
+  notes.forEach((n, j) => pluck(n.m, when + j * 0.014, dur, vel, n.key != null ? n.key : 's' + j, kind));
 }
 function click(when, level, dest) {
   const c = ctx; if (!c) return;
@@ -193,25 +294,37 @@ async function wake(on) {
 
 /* ---------------- Tablatura: zapis i reprodukcija ----------------
    "E5" = žica E, 5. prag, četvrtinka; ":8" osminka, ":2" polovinka, ":1" cijela
-   "r" = pauza; "*4" ponovi notu; "( ... )*2" ponovi skupinu; "|" crta takta (samo radi čitljivosti) */
+   "r" = pauza; "*4" ponovi notu; "( ... )*2" ponovi skupinu; "|" crta takta (samo radi čitljivosti)
+   Akord (gitara): "Am[x-0-2-2-1-0]:2" – pragovi od najdeblje prema najtanjoj žici, x = ne svira */
 function parseTab(src) {
   src = src.replace(/\(([^()]+)\)\*(\d+)/g, (_, g, n) => Array(+n).fill(g).join(' '));
   const out = [];
   for (const tok of src.split(/\s+/)) {
     if (!tok || tok === '|') continue;
     const [body, rep] = tok.split('*');
-    const [n, dur] = body.split(':');
+    const ci = body.indexOf('[');
+    let head = body, dur;
+    if (ci >= 0) { const close = body.indexOf(']'); const after = body.slice(close + 1); dur = after.startsWith(':') ? after.slice(1) : undefined; head = body.slice(0, close + 1); }
+    else [head, dur] = body.split(':');
     const d = { '1': 4, '2': 2, '4': 1, '8': 0.5 }[dur || '4'];
-    for (let r = 0; r < (+rep || 1); r++) out.push(n === 'r' ? { rest: true, d } : { s: n[0], f: +n.slice(1), d });
+    let ev;
+    if (ci >= 0) {
+      const name = head.slice(0, ci), frets = head.slice(ci + 1, -1).split('-'), tun = TUNING(), notes = [];
+      frets.forEach((f, j) => { if (f !== 'x' && f !== '' && j < tun.length && !isNaN(+f)) notes.push({ s: MIDI_LETTER[tun[j]], f: +f }); });
+      ev = { chord: notes, name, frets, d };
+    } else if (head === 'r') ev = { rest: true, d };
+    else ev = { s: head[0], f: +head.slice(1), d };
+    for (let r = 0; r < (+rep || 1); r++) out.push(Object.assign({}, ev));
   }
   return out;
 }
 const evMidi = e => LETTER_MIDI[e.s] + e.f;
+const evNotes = e => e.rest ? [] : e.chord ? e.chord : [e];
 
 function playTab(events, o) {
   const c = audio(); if (!c) return null;
   const spb = 60 / o.bpm;
-  events.forEach(e => { if (!e.rest) bassBuffer(freq(evMidi(e) + (S.settings.small ? 12 : 0))); }); // pripremi tonove unaprijed
+  events.forEach(e => evNotes(e).forEach(n => toneBuffer(evMidi(n) + (S.settings.small && !isGtr() ? 12 : 0)))); // pripremi tonove unaprijed
   const total = events.reduce((a, e) => a + e.d, 0);
   const t0 = c.currentTime + 0.12;
   for (let i = 0; i < 4; i++) { click(t0 + i * spb, i === 0 ? 2 : 1); const k = 4 - i; vis(t0 + i * spb, () => o.onNote(-1, k)); }
@@ -225,7 +338,9 @@ function playTab(events, o) {
       }
       while (i < events.length && passStart + beatAt * spb < horizon) {
         const ev = events[i], at = passStart + beatAt * spb;
-        if (!ev.rest) pluck(evMidi(ev), at, Math.min(ev.d * spb * 0.92, 1.8));
+        const dd = Math.min(ev.d * spb * 0.92, 1.8);
+        if (ev.chord) strum(ev.chord.map(n => ({ m: evMidi(n), key: n.s })), at, dd, 0.5);
+        else if (!ev.rest) pluck(evMidi(ev), at, dd, 0.8, ev.s);
         const k = i; vis(at, () => o.onNote(k));
         beatAt += ev.d; i++;
       }
@@ -247,29 +362,35 @@ function makeTab(el, events) {
     const W = Math.max(260, el.clientWidth || 320); lastW = W;
     const tun = TUNING().slice().reverse();               // visoka žica gore
     const letters = tun.map(m => MIDI_LETTER[m]);
-    const gap = 17, beatW = W < 420 ? 30 : 38, pad = 28, barW = 4 * beatW;
+    const gap = tun.length > 5 ? 15 : 17, beatW = W < 420 ? 30 : 38, pad = 28, barW = 4 * beatW;
+    const top = events.some(e => e.chord && e.name) ? 30 : 16;
     const perRow = Math.max(1, Math.floor((W - pad - 6) / barW));
     let beat = 0;
     const items = events.map((e, i) => { const it = Object.assign({ i, beat }, e); beat += e.d; return it; });
     const bars = Math.max(1, Math.ceil(beat / 4 - 1e-9));
     const rows = Math.ceil(bars / perRow);
-    const rowH = gap * (tun.length - 1) + 34, H = rows * rowH + 4;
+    const rowH = gap * (tun.length - 1) + 18 + top, H = rows * rowH + 4;
     let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Tablatura">`;
     for (let r = 0; r < rows; r++) {
-      const y0 = r * rowH + 16, nb = Math.min(perRow, bars - r * perRow), x1 = pad + nb * barW;
+      const y0 = r * rowH + top, nb = Math.min(perRow, bars - r * perRow), x1 = pad + nb * barW;
       tun.forEach((m, k) => {
         const y = y0 + k * gap;
-        s += `<line class="sl" x1="${pad}" y1="${y}" x2="${x1}" y2="${y}"/><text class="lbl" x="6" y="${y + 4.5}">${esc(nn(m))}</text>`;
+        s += `<line class="sl" x1="${pad}" y1="${y}" x2="${x1}" y2="${y}"/><text class="lbl" x="6" y="${y + 4.5}">${esc(strLabel(m))}</text>`;
       });
       for (let b = 0; b <= nb; b++) { const x = pad + b * barW; s += `<line class="bl" x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + gap * (tun.length - 1)}"/>`; }
     }
     for (const it of items) {
       const bar = Math.floor(it.beat / 4 + 1e-9), row = Math.floor(bar / perRow), col = bar % perRow;
-      const y0 = row * rowH + 16;
+      const y0 = row * rowH + top;
       const x = pad + col * barW + (it.beat - bar * 4) * beatW + Math.min(beatW * it.d, beatW) / 2 + 2;
       if (it.rest) {
         const y = y0 + (tun.length - 1) * gap / 2;
         s += `<g class="tn rest" data-i="${it.i}"><rect x="${x - 7}" y="${y - 9}" width="14" height="18" rx="4"/><text x="${x}" y="${y + 5.5}">–</text></g>`;
+      } else if (it.chord) {
+        let g = `<g class="tn" data-i="${it.i}">`;
+        if (it.name && (it.i === 0 || events[it.i - 1].name !== it.name)) g += `<text class="cn" x="${x}" y="${y0 - 12}">${esc(chordLabel(it.name))}</text>`;
+        it.chord.forEach(n => { const k = letters.indexOf(n.s); if (k < 0) return; const y = y0 + k * gap, w = n.f > 9 ? 20 : 13; g += `<rect x="${x - w / 2}" y="${y - 8}" width="${w}" height="16" rx="4"/><text x="${x}" y="${y + 5}">${n.f}</text>`; });
+        s += g + '</g>';
       } else {
         const k = letters.indexOf(it.s); if (k < 0) continue;
         const y = y0 + k * gap, w = it.f > 9 ? 22 : 15;
@@ -286,9 +407,28 @@ function makeTab(el, events) {
   return { hi(i) { hi = i; mark(); }, paint(r) { res = r || {}; mark(); }, draw };
 }
 
+/* ---------------- Dijagram akorda ---------------- */
+function chordBox(name, frets) {
+  const nums = frets.map(f => f === 'x' ? null : +f), played = nums.filter(f => f != null && f > 0);
+  const lo = played.length ? Math.min(...played) : 1, hi = played.length ? Math.max(...played) : 1;
+  const base = hi <= 4 ? 1 : lo, ns = frets.length, nf = Math.max(4, hi - base + 1);
+  const W = 84, x0 = 12, gap = (W - 30) / (ns - 1), y0 = 28, fh = 14, H = y0 + nf * fh + 6, x1 = x0 + gap * (ns - 1);
+  let s = `<svg class="cbox" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Akord ${esc(chordLabel(name))}"><text class="cbn" x="${(x0 + x1) / 2}" y="12">${esc(chordLabel(name))}</text>`;
+  s += base === 1 ? `<line class="cbnut" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y0}"/>` : `<text class="cbf" x="${x1 + 5}" y="${y0 + fh * 0.75}">${base}</text>`;
+  for (let k = 0; k <= nf; k++) s += `<line class="cbl" x1="${x0}" y1="${y0 + k * fh}" x2="${x1}" y2="${y0 + k * fh}"/>`;
+  for (let j = 0; j < ns; j++) {
+    const x = x0 + j * gap, f = nums[j];
+    s += `<line class="cbl" x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + nf * fh}"/>`;
+    if (f == null) s += `<text class="cbx" x="${x}" y="${y0 - 5}">×</text>`;
+    else if (f === 0) s += `<circle class="cbo" cx="${x}" cy="${y0 - 8}" r="3.2"/>`;
+    else s += `<circle class="cbd" cx="${x}" cy="${y0 + (f - base + 0.5) * fh}" r="4.8"/>`;
+  }
+  return s + '</svg>';
+}
+
 /* ---------------- Vrat (fretboard) ---------------- */
 function makeFretboard(el, o) {
-  const opt = Object.assign({ frets: 12, orient: 'auto', compact: false, rowH: 46, marks: () => [], onTap: null }, o);
+  const opt = Object.assign({ frets: INST().frets, orient: 'auto', compact: false, rowH: isGtr() ? 40 : 46, marks: () => [], onTap: null }, o);
   let lastW = 0;
   function layout() {
     const W = Math.max(280, el.clientWidth || 320);
@@ -323,7 +463,7 @@ function makeFretboard(el, o) {
     const XY = (a, c) => v ? `x="${c}" y="${a}"` : `x="${a}" y="${c}"`;
     const line = (a1, c1, a2, c2, cls, extra = '') => { const p1 = P(a1, c1).split(','), p2 = P(a2, c2).split(','); return `<line class="${cls}" x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" ${extra}/>`; };
     const a0 = g.fx[0], a1 = g.fx[g.F], cm = (g.c0 + g.c1) / 2;
-    let s = `<svg viewBox="0 0 ${g.W} ${g.H}" width="${g.W}" height="${g.H}" role="img" aria-label="Vrat bas gitare">
+    let s = `<svg viewBox="0 0 ${g.W} ${g.H}" width="${g.W}" height="${g.H}" role="img" aria-label="Vrat instrumenta">
       <defs><linearGradient id="woodg" x1="0" y1="0" x2="${v ? 1 : 0}" y2="${v ? 0 : 1}"><stop offset="0" stop-color="#55331f"/><stop offset=".5" stop-color="#4a2b1f"/><stop offset="1" stop-color="#2f1b13"/></linearGradient></defs>`;
     s += v ? `<rect class="wood" x="${g.c0}" y="${a0}" width="${g.c1 - g.c0}" height="${a1 - a0}" rx="3"/>`
            : `<rect class="wood" x="${a0}" y="${g.c0}" width="${a1 - a0}" height="${g.c1 - g.c0}" rx="3"/>`;
@@ -337,7 +477,7 @@ function makeFretboard(el, o) {
       s += line(a0 - 2, c, a1, c, 'str', `stroke-width="${w}"`);
       s += `<text class="sn" ${XY(g.openPos, c + 5)}>${esc(strName(si))}</text>`;
     }
-    const nums = opt.compact ? [3, 5, 7, 9, 12] : [1, 3, 5, 7, 9, 12];
+    const nums = opt.compact ? [3, 5, 7, 9, 12, 15] : [1, 3, 5, 7, 9, 12, 15];
     for (const f of nums) if (f <= g.F) {
       s += v ? `<text class="fn" x="${g.c0 - 16}" y="${g.along(f) + 4.5}">${f}</text>`
              : `<text class="fn" x="${g.along(f)}" y="${g.c1 + 17}">${f}</text>`;
@@ -367,8 +507,8 @@ function makeFretboard(el, o) {
 }
 
 /* ---------------- Sadržaj lekcija ---------------- */
-const UNITS = ['Prvi koraci', 'Ritam', 'Note na vratu', 'Ljestvice', 'Prvi grooveovi'];
-const LESSONS = [
+const BASS_UNITS = ['Prvi koraci', 'Ritam', 'Note na vratu', 'Ljestvice', 'Prvi grooveovi'];
+const BASS_LESSONS = [
   { id: 1, u: 0, title: 'Upoznaj svoj bas', short: 'Dijelovi basa i imena žica',
     body: `<p>Bas gitara najčešće ima <b>četiri žice</b>. Od najdeblje (najdublji ton) prema najtanjoj zovu se <b>E – A – D – G</b>. Zapamti ih rečenicom: <i>„<b>E</b>to <b>A</b>na <b>D</b>anas <b>G</b>leda.”</i></p>
       <p>Glavni dijelovi su <b>glava</b> s ključevima za štimanje, <b>vrat</b> s metalnim <b>pragovima</b> i <b>tijelo</b> na kojem su <b>magneti</b> (pickupi) te potenciometri za glasnoću i boju tona.</p>
@@ -479,19 +619,213 @@ const LESSONS = [
     ex: [{ t: 'Blues u A (12 taktova)', d: 'Prati promjene akorda: A A A A | D D A A | E D A E.', bpm: 90,
       n: '(E5 A7 A9 A7)*4 | (A5 D7 D9 D7)*2 | (E5 A7 A9 A7)*2 | E0 A2 A4 A2 | A5 D7 D9 D7 | E5 A7 A9 A7 | E0 A2 A4 A2' }] }
 ];
+/* ---------------- Sadržaj: gitara (napredni – soliranje, inverzije, progresije) ----------------
+   Zapis taba za gitaru: žice E A D G B e (e = visoka E). Akord: Ime[x-3-2-0-1-0] – pragovi od debele
+   prema tankoj žici, x = ne svira. Trajanje i ponavljanje kao kod nota (":2", "*4"). */
+const fit = src => { const b = parseTab(src).reduce((a, e) => a + e.d, 0), r = (4 - (b % 4)) % 4; return r ? src + ' ' + ({ 0.5: 'r:8', 1: 'r', 1.5: 'r r:8', 2: 'r:2', 2.5: 'r:2 r:8', 3: 'r:2 r', 3.5: 'r:2 r r:8' })[r] : src; };
+const GTR_UNITS = ['Karta vrata', 'Pentatonika do kraja', 'Dur, mol i modusi', 'Akordi i obrati', 'Progresije i solo'];
+const GTR_LESSONS = [
+  { id: 1, u: 0, title: 'Note i oktave na cijelom vratu', short: 'Brzo pronađi bilo koji ton',
+    body: `<p>Za soliranje moraš u sekundi znati gdje je <b>korijen</b> – ton oko kojeg se vrte ljestvica i akord. Note na <b>E i A žici</b> već poznaješ iz barre akorda: korijen E-oblika je na E žici, a A-oblika na A žici.</p>
+      <p>Odatle ga prenosiš <b>oktavnim oblicima</b>: s E žice dvije žice više i dva praga dalje (na D žicu), s A žice isto tako na G žicu. Kad oblik prelazi na <b>{B} žicu</b>, pomakne se <b>prag više</b> – jer je {B} žica naštimana veliku tercu iznad G, a ne kvartu.</p>
+      <p>Tako bilo koji ton nađeš na svih šest žica, u svakoj poziciji.</p>`,
+    tips: ['Pravilo {B} žice vrijedi za sve oblike: ljestvice, akorde i oktave.', 'Izgovaraj imena nota naglas dok sviraš.'],
+    ex: [
+      { t: 'Oktave tona G', d: 'Isti ton u četiri oktavna oblika – primijeti pomak na {B} žici.', bpm: 70, n: 'E3:2 D5:2 | A10:2 G12:2 | D5:2 B8:2 | G12:2 e15:2' },
+      { t: 'Svi A tonovi', d: 'Ton A na svakoj žici, od najdublje prema najvišoj.', bpm: 70, n: 'E5 A12 D7 G2 | G14 B10 e5 r' }
+    ] },
+  { id: 2, u: 0, title: 'CAGED: jedan akord, pet oblika', short: 'Karta vrata kroz poznate akorde',
+    body: `<p>Otvoreni akordi <b>C, A, G, E i D</b> nisu samo pet akorda – to je pet <b>oblika</b> koje možeš pomicati po vratu, kao što već radiš s barre akordima (E- i A-oblik).</p>
+      <p>Odsviraš li isti akord C redom u svih pet oblika, prođeš cijeli vrat: C-oblik u otvorenoj poziciji, A-oblik na 3. pragu, G-oblik oko 5., E-oblik na 8. i D-oblik na 10. pragu. Oblici se <b>preklapaju</b> – kraj jednoga je početak drugoga.</p>
+      <p>Svaka pozicija pentatonike i dur ljestvice „sjedi” oko jednog od tih oblika. Zato je CAGED najbolja karta za soliranje.</p>`,
+    tips: ['G-oblik visoko na vratu je težak za uhvatiti – dovoljno je odsvirati tri do četiri žice.', 'Na kartici <b>Vrat → Akordi</b> odaberi C dur i vidi kako se oblici spajaju.'],
+    ex: [{ t: 'C dur u pet oblika', d: 'Polako, oblik po oblik. U svakom obliku pronađi korijen C.', bpm: 60,
+      n: 'C[x-3-2-0-1-0]:2 C[x-3-5-5-5-3]:2 | C[8-7-5-5-5-8]:2 C[8-10-10-9-8-8]:2 | C[x-x-10-12-13-12]:2 C[x-3-5-5-5-3]:2 | C[x-3-2-0-1-0]:1' }] },
+  { id: 3, u: 1, title: 'Pentatonika: 1. pozicija i fraziranje', short: 'Kutija koju znaš – ali muzikalno',
+    body: `<p><b>A-mol pentatonika</b> (A C D E G) u 1. poziciji vjerojatno ti je poznata. Ovdje je cilj svirati je <b>muzikalno</b>: kratke fraze, pauze i završetak na <b>korijenu</b>.</p>
+      <p>Korijeni u ovoj poziciji su na <b>E5, D7 i e5</b>. Fraza koja završi na njima zvuči „riješeno”.</p>
+      <p>Fraza je kao rečenica: kreneš, kažeš nešto i staneš. Pauza je jednako važna kao note.</p>`,
+    tips: ['Na osminkama trzaj izmjenično dolje–gore (alternate picking).', 'Snimi se – ritam fraze važniji je od brzine.'],
+    ex: [
+      { t: '1. pozicija u osminkama', d: 'Gore i dolje bez zastoja, izmjenično trzanje.', bpm: 80, n: 'E5:8 E8:8 A5:8 A7:8 D5:8 D7:8 G5:8 G7:8 | B5:8 B8:8 e5:8 e8:8 e5:8 B8:8 B5:8 G7:8 | G5:8 D7:8 D5:8 A7:8 A5:8 E8:8 E5' },
+      { t: 'Klasična fraza', d: 'Silazna fraza koja završava na korijenu A.', bpm: 80, n: 'e8:8 e5:8 B8:8 B5:8 G7:8 G5:8 D7 | B5:8 G7:8 G5:8 D7:8 D5:2 | E8:8 E5:8 A7:8 A5:8 D7:8 D5:8 G7 | D7:1' }
+    ] },
+  { id: 4, u: 1, title: 'Pentatonika: 2. i 3. pozicija', short: 'Izađi iz kutije',
+    body: `<p>Pentatonika ima <b>pet pozicija</b> koje se nastavljaju jedna na drugu i pokrivaju cijeli vrat. <b>2. pozicija</b> počinje na gornjoj noti 1. pozicije (E8), a <b>3. pozicija</b> na gornjoj noti 2. pozicije (E10).</p>
+      <p>Korijen A je u 2. poziciji na <b>D7 i {B}10</b>, a u 3. na <b>A12 i {B}10</b>.</p>
+      <p>Najkorisniji trik: <b>klizi</b> (slide) iz jedne pozicije u drugu po istoj žici. Tako solo putuje vratom umjesto da stoji na mjestu.</p>`,
+    tips: ['Odsviraj frazu iz 1. pozicije pa je ponovi u 2. – iste note, nova boja.'],
+    ex: [
+      { t: '2. pozicija', d: 'Gore pa pauza.', bpm: 80, n: 'E8:8 E10:8 A7:8 A10:8 D7:8 D10:8 G7:8 G9:8 | B8:8 B10:8 e8:8 e10:8 r:2' },
+      { t: '3. pozicija', d: 'Od najviše note prema dolje.', bpm: 80, n: 'e12:8 e10:8 B13:8 B10:8 G12:8 G9:8 D12:8 D10:8 | A12:8 A10:8 E12:8 E10:8 r:2' }
+    ] },
+  { id: 5, u: 1, title: 'Pentatonika: 4. i 5. pozicija', short: 'Cijeli vrat u jednoj ljestvici',
+    body: `<p><b>4. pozicija</b> je oko 12.–15. praga, a <b>5. pozicija</b> ispod 1. – oko 3. praga (oktavu niže od 4.). Kad ih spojiš s ostalima, imaš A-mol pentatoniku od praznih žica do 15. praga.</p>
+      <p>Vježba za cijeli vrat: na <b>jednoj žici</b> sviraj samo note ljestvice od najnižeg do najvišeg praga. Tako vidiš kako se pozicije slažu jedna na drugu.</p>`,
+    tips: ['Na kartici <b>Vrat → Ljestvica</b> odaberi A i Mol pentatonika – vidjet ćeš svih pet pozicija odjednom.'],
+    ex: [
+      { t: '5. pozicija', d: 'Gore pa pauza.', bpm: 80, n: 'E3:8 E5:8 A3:8 A5:8 D2:8 D5:8 G2:8 G5:8 | B3:8 B5:8 e3:8 e5:8 r:2' },
+      { t: 'Ljestvica uzduž G žice', d: 'Samo G žica, od 2. do 14. praga i natrag.', bpm: 80, n: 'G2:8 G5:8 G7:8 G9:8 G12:8 G14:8 G12:8 G9:8 | G7:8 G5:8 G2:8 r:8 r:2' }
+    ] },
+  { id: 6, u: 1, title: 'Blues ljestvica i blue nota', short: 'Jedna nota koja mijenja sve',
+    body: `<p><b>Blues ljestvica</b> je mol pentatonika s dodanom <b>♭5</b> (u A: D# / E♭). Ta „blue nota” je napeta i zvuči dobro samo u prolazu – ne zadržavaj se na njoj.</p>
+      <p>U 1. poziciji nalazi se na <b>A6</b> i <b>G8</b>. Druga blues tajna: molsku tercu (C) lagano povuci (bend) prema velikoj terci – to je zvuk bluesa.</p>`,
+    tips: ['Blue nota uvijek ide dalje – na E ili na D.'],
+    ex: [
+      { t: 'Blues ljestvica, 1. pozicija', d: 'Šest nota u oktavi umjesto pet.', bpm: 80, n: 'E5:8 E8:8 A5:8 A6:8 A7:8 D5:8 D7:8 r:8 | G5:8 G7:8 G8:8 B5:8 B8:8 e5:8 e8:8 r:8' },
+      { t: 'Blues fraza', d: 'Prolaz kroz blue notu i završetak na korijenu.', bpm: 80, n: 'G7:8 G8:8 G7:8 G5:8 D7 r | A5:8 A6:8 A7:8 E8:8 E5:2' }
+    ] },
+  { id: 7, u: 2, title: 'Dur ljestvica: 3 note po žici', short: 'Brži i ravnomjerniji prsti',
+    body: `<p>Za brže fraze najbolji je raspored <b>tri note po žici</b>: ruka se pomiče ravnomjerno, a trzanje je pravilno.</p>
+      <p><b>G-dur</b> od E žice na 3. pragu: G A {B} | C D E | F# G A | {B} C D | E F# G | A {B} C. Pazi na <b>{B} žicu</b> – ondje se oblik pomakne prag više.</p>
+      <p>Dur ljestvica je temelj svih modusa koji dolaze: svaki modus je ista ljestvica s drugim središtem.</p>`,
+    tips: ['Počni sporo s metronomom i diži tempo po 5 BPM.', 'Uključi snimanje i provjeri jesu li sve osminke jednake.'],
+    ex: [{ t: 'G-dur, 3 note po žici', d: 'Dvije oktave gore u osminkama, pa natrag.', bpm: 70,
+      n: fit('E3:8 E5:8 E7:8 A3:8 A5:8 A7:8 D4:8 D5:8 | D7:8 G4:8 G5:8 G7:8 B5:8 B7:8 B8:8 e5:8 | e7:8 e8:8 e7:8 e5:8 B8:8 B7:8 B5:8 G7:8 | G5:8 G4:8 D7:8 D5:8 D4:8 A7:8 A5:8 A3:8 | E7:8 E5:8 E3:2') }] },
+  { id: 8, u: 2, title: 'Prirodni mol i relativni odnos', short: 'Iste note, drugo središte',
+    body: `<p><b>E-mol</b> ima iste note kao G-dur – to su <b>relativne</b> ljestvice. Razlika je samo u tome koji ton osjećaš kao „dom”.</p>
+      <p>Svaki dur ima relativni mol tri polutona niže (G → E, C → A). Kad soliraš u molu, misli: ista dur ljestvica, ali fraze završavaju na molskom korijenu.</p>
+      <p>Mol pentatonika je prirodni mol bez 2. i 6. stupnja – zato se savršeno uklapa.</p>`,
+    tips: ['Korijen E je ovdje na A7, G9 i e12 – na njima završavaj fraze.'],
+    ex: [{ t: 'E-mol od A žice', d: 'Tri note po žici, gore i dolje.', bpm: 70,
+      n: 'A7:8 A9:8 A10:8 D7:8 D9:8 D10:8 G7:8 G9:8 | G11:8 B8:8 B10:8 B12:8 e8:8 e10:8 e12 | e10:8 e8:8 B12:8 B10:8 B8:8 G11:8 G9:8 G7:8 | D10:8 D9:8 D7:8 A10:8 A9:8 A7:8 r' }] },
+  { id: 9, u: 2, title: 'Dorski modus', short: 'Mol s dozom svjetla',
+    body: `<p><b>Dorski</b> je mol s <b>velikom sekstom</b>. A-dorski: A {B} C D E <b>F#</b> G – iste note kao G-dur, ali s A kao središtem.</p>
+      <p>Zvuči „funky” i manje tužno od prirodnog mola – Santana, Pink Floyd, mnogo funka. Koristi ga na molskim akordima koji dugo traju ili na progresiji <b>Am7 – D7</b>.</p>
+      <p>Najbrži put do njega: A-mol pentatonika plus dvije note, {B} i <b>F#</b>.</p>`,
+    tips: ['Isprobaj u <b>Vježbe → Pratnja → Dorski vamp</b>.'],
+    ex: [
+      { t: 'A-dorski, 3 note po žici', d: 'Dvije oktave gore i dolje.', bpm: 70, n: 'E5:8 E7:8 E8:8 A5:8 A7:8 A9:8 D5:8 D7:8 | D9:8 G5:8 G7:8 G9:8 B7:8 B8:8 B10:8 e7:8 | e8:8 e10:8 e8:8 e7:8 B10:8 B8:8 B7:8 G9:8 | G7:8 G5:8 D9:8 D7:8 D5:8 A9:8 A7:8 A5:8 | E8:8 E7:8 E5:2 r' },
+      { t: 'Dorski lick', d: 'Ističe F# – notu po kojoj se dorski prepoznaje.', bpm: 80, n: 'A7:8 A9:8 D7 D5:8 A9:8 A7 | E8:8 E5:8 A9:8 A7:8 E5:2' }
+    ] },
+  { id: 10, u: 2, title: 'Miksolidijski modus', short: 'Zvuk rocka i dominantnog akorda',
+    body: `<p><b>Miksolidijski</b> je dur s <b>malom septimom</b>. A-miksolidijski: A {B} <b>C#</b> D E F# <b>G</b>. Savršeno pristaje uz dominantne akorde (A7) i rock progresije poput <b>A – G – D – A</b>.</p>
+      <p>U bluesu ga miješaj s mol pentatonikom: mala terca (C) daje napetost, velika terca (C#) razrješenje.</p>`,
+    tips: ['Isprobaj u <b>Vježbe → Pratnja → Miksolidijski vamp</b>.'],
+    ex: [
+      { t: 'A-miksolidijski', d: 'Dvije oktave gore i dolje.', bpm: 70, n: 'E5:8 E7:8 E9:8 A5:8 A7:8 A9:8 D5:8 D7:8 | D9:8 G6:8 G7:8 G9:8 B7:8 B8:8 B10:8 e7:8 | e9:8 e10:8 e9:8 e7:8 B10:8 B8:8 B7:8 G9:8 | G7:8 G6:8 D9:8 D7:8 D5:8 A9:8 A7:8 A5:8 | E9:8 E7:8 E5:2 r' },
+      { t: 'Mala ili velika terca?', d: 'C prema C# – napetost i razrješenje.', bpm: 80, n: 'G5:8 G6:8 D7 G5:8 G6:8 G7 | B5:8 G7:8 G6:8 D7:8 D7:2' }
+    ] },
+  { id: 11, u: 3, title: 'Trozvuci na G-{B}-e žicama', short: 'Akordi na tri žice, tri položaja',
+    body: `<p>Puni barre akordi u bendu često smetaju. <b>Trozvuci na tri najtanje žice</b> zvuče čisto i ostavljaju prostor basu i ostalim instrumentima.</p>
+      <p>Svaki trozvuk (npr. C: C E G) ima tri rasporeda: <b>temeljni položaj</b> (korijen dolje), <b>1. obrat</b> (terca dolje) i <b>2. obrat</b> (kvinta dolje). Na istim trima žicama ta tri oblika slijede jedan za drugim uz vrat.</p>
+      <p>Najveća vrijednost: između akorda prelaziš s minimalnim pomakom prstiju – to je <b>vođenje glasova</b>.</p>`,
+    tips: ['Na kartici <b>Vrat → Akordi</b> vidiš sve tonove akorda označene brojevima 1, 3 i 5.'],
+    ex: [
+      { t: 'C dur – svi položaji', d: '2. obrat, temeljni položaj, 1. obrat i 2. obrat oktavu više.', bpm: 60, n: 'C[x-x-x-0-1-0]:2 C[x-x-x-5-5-3]:2 | C[x-x-x-9-8-8]:2 C[x-x-x-12-13-12]:2' },
+      { t: 'C – F – G – C uz minimalni pomak', d: 'Ruka ostaje oko 5. praga.', bpm: 70, n: 'C[x-x-x-5-5-3]*2 F[x-x-x-5-6-5]*2 | G[x-x-x-4-3-3]*2 C[x-x-x-5-5-3]*2' }
+    ] },
+  { id: 12, u: 3, title: 'Trozvuci na D-G-{B} i molski obrati', short: 'Druga grupa žica, molski akordi',
+    body: `<p>Isti princip na <b>D, G i {B} žici</b> daje toplije akorde iz sredine. Molski trozvuk ima <b>malu tercu</b> – na vratu je to jedan prag niže od dura.</p>
+      <p><b>A-mol</b> (A C E) u četiri oblika: 2. obrat oko 2. praga, temeljni oko 5., 1. obrat oko 9. i 2. obrat oktavu više oko 13. praga.</p>
+      <p>Progresija <b>Am – Dm – Em – Am</b> ovdje se svira gotovo na mjestu.</p>`,
+    tips: ['Odsviraj svaki obrat i poslušaj koji ton je najviši – to je melodija akorda.'],
+    ex: [
+      { t: 'A-mol uz vrat', d: 'Isti akord u četiri oblika.', bpm: 60, n: 'Am[x-x-2-2-1-x]:2 Am[x-x-7-5-5-x]:2 | Am[x-x-10-9-10-x]:2 Am[x-x-14-14-13-x]:2' },
+      { t: 'Am – Dm – Em – Am', d: 'Minimalni pomak između akorda.', bpm: 70, n: 'Am[x-x-7-5-5-x]*2 Dm[x-x-7-7-6-x]*2 | Em[x-x-5-4-5-x]*2 Am[x-x-7-5-5-x]*2' }
+    ] },
+  { id: 13, u: 3, title: 'Septakordi drop-2', short: 'maj7, 7, m7 i m7♭5 na četiri žice',
+    body: `<p><b>Drop-2</b> akordi su septakordi na četiri susjedne žice – standard jazz, soul i funk gitare. Ovdje su na žicama <b>D-G-{B}-e</b>, s korijenom na D žici (10. prag = C).</p>
+      <p>Između četiri vrste mijenja se samo jedan prst: <b>Cmaj7 → C7</b> (septima pola tona niže) → <b>Cm7</b> (i terca niže) → <b>Cm7♭5</b> (i kvinta niže).</p>
+      <p>Tako točno čuješ koji ton akordu daje boju.</p>`,
+    tips: ['Isti oblici pomaknuti na 5. prag daju G akorde, na 12. prag D akorde.'],
+    ex: [{ t: 'Četiri boje akorda C', d: 'Prati koji se prst pomiče.', bpm: 60, n: 'Cmaj7[x-x-10-12-12-12]:2 C7[x-x-10-12-11-12]:2 | Cm7[x-x-10-12-11-11]:2 Cm7b5[x-x-10-11-11-11]:2' }] },
+  { id: 14, u: 4, title: 'I – vi – IV – V s obratima', short: 'Pop progresija bez skakanja',
+    body: `<p>Najpoznatija progresija: <b>I – vi – IV – V</b>. U G-duru to je <b>G – Em – C – D</b>. S otvorenim akordima ruka skače, a s <b>trozvucima na G-{B}-e</b> ostaje oko 2.–5. praga.</p>
+      <p>Druga vježba je ista progresija kao <b>arpeggio</b> – tonovi akorda jedan po jedan. Arpeggia su most između akorda i sola: kad soliraš, ciljaj tonove akorda koji upravo svira.</p>`,
+    tips: ['U Pratnji odaberi I–vi–IV–V i improviziraj samo tonovima akorda.'],
+    ex: [
+      { t: 'G – Em – C – D trozvucima', d: 'Četiri udarca po taktu.', bpm: 80, n: 'G[x-x-x-4-3-3]*4 | Em[x-x-x-4-5-3]*4 | C[x-x-x-5-5-3]*4 | D[x-x-x-2-3-2]*4' },
+      { t: 'Arpeggio progresije', d: 'Tonovi akorda na istim žicama.', bpm: 80, n: 'G4:8 B3:8 e3:8 B3:8 G4:8 B3:8 e3 | G4:8 B5:8 e3:8 B5:8 G4:8 B5:8 e3 | G5:8 B5:8 e3:8 B5:8 G5:8 B5:8 e3 | G2:8 B3:8 e2:8 B3:8 G2:8 B3:8 e2' }
+    ] },
+  { id: 15, u: 4, title: 'ii – V – I u duru', short: 'Srce jazza i soula',
+    body: `<p><b>ii – V – I</b> u C-duru: <b>Dm7 – G7 – Cmaj7</b>. Tri septakorda, a glasovi se pomiču minimalno: septima jednoga akorda padne pola tona u tercu sljedećeg.</p>
+      <p>Za solo sviraj <b>arpeggio</b> svakog akorda dok on traje. Tako solo prati harmoniju umjesto da samo ide gore-dolje po ljestvici.</p>`,
+    tips: ['U Pratnji odaberi ii–V–I i pokušaj na svakoj promjeni pogoditi tercu novog akorda.'],
+    ex: [
+      { t: 'Dm7 – G7 – Cmaj7', d: 'Akordi oko 3.–5. praga.', bpm: 70, n: 'Dm7[x-5-7-5-6-x]:1 | G7[3-x-3-4-3-x]:1 | Cmaj7[x-3-5-4-5-x]:1 | Cmaj7[x-3-5-4-5-x]:1' },
+      { t: 'Arpeggia ii – V – I', d: 'Gore i dolje po tonovima svakog akorda.', bpm: 70, n: 'A5:8 D3:8 D7:8 G5:8 D7:8 D3:8 A5 | E3:8 A2:8 A5:8 D3:8 A5:8 A2:8 E3 | A3:8 D2:8 D5:8 G4:8 D5:8 D2:8 A3 | A3:1' }
+    ] },
+  { id: 16, u: 4, title: 'Molski ii – V – i i harmonijski mol', short: 'Napetost koja traži razrješenje',
+    body: `<p>U molu je ii – V – i: <b>{B}m7♭5 – E7 – Am</b>. E7 sadrži <b>G#</b> – ton kojeg nema u prirodnom A-molu. Zato preko njega sviraš <b>harmonijski mol</b>: A {B} C D E F <b>G#</b>.</p>
+      <p>Skok F → G# (tri polutona) daje ovoj ljestvici prepoznatljiv „orijentalni” zvuk – od flamenca do neoklasičnog metala.</p>`,
+    tips: ['Preko Am sviraj prirodni mol, a preko E7 prebaci na G#.'],
+    ex: [
+      { t: '{B}m7♭5 – E7 – Am', d: 'Po jedan akord u taktu.', bpm: 70, n: 'Bm7b5[x-2-3-2-3-x]:1 | E7[0-2-0-1-0-0]:1 | Am[x-0-2-2-1-0]:1 | Am[x-0-2-2-1-0]:1' },
+      { t: 'A harmonijski mol', d: '5. pozicija – pazi na G# (D6 i e4).', bpm: 70, n: 'E5:8 E7:8 E8:8 A5:8 A7:8 A8:8 D6:8 D7:8 | G4:8 G5:8 G7:8 B5:8 B6:8 e4:8 e5 | e4:8 B6:8 B5:8 G7:8 G5:8 G4:8 D7:8 D6:8 | A8:8 A7:8 A5:8 E8:8 E7:8 E5:8 r' }
+    ] },
+  { id: 17, u: 4, title: 'Blues u A: akordi i solo', short: 'Sve zajedno – pravi solo',
+    body: `<p><b>Blues od 12 taktova</b> sa septakordima: <b>A7</b> (4 takta) – <b>D7</b> (2) – <b>A7</b> (2) – <b>E7</b> – <b>D7</b> – <b>A7</b> – <b>E7</b>.</p>
+      <p>Za solo kombiniraj <b>A blues ljestvicu</b> (napetost) i <b>miksolidijski</b> (C# na A7, F# na D7). Ciljaj <b>tercu</b> svakog akorda kad se akord promijeni – to je razlika između „sviranja ljestvice” i pravog bluesa.</p>
+      <p>Na kraju uključi <b>Vježbe → Pratnja → Blues</b> i improviziraj.</p>`,
+    tips: ['Manje je više: tri dobro odsvirane note bolje su od trideset brzih.'],
+    ex: [
+      { t: 'Blues pratnja', d: 'Dva udarca po taktu, barre septakordi.', bpm: 90, n: 'A7[5-7-5-6-5-5]:2*8 | D7[x-5-7-5-7-5]:2*4 | A7[5-7-5-6-5-5]:2*4 | E7[0-2-0-1-0-0]:2*2 | D7[x-5-7-5-7-5]:2*2 | A7[5-7-5-6-5-5]:2*2 | E7[0-2-0-1-0-0]:2*2' },
+      { t: 'Blues solo fraza', d: 'Pentatonika + C# na A7, pa F# na D7.', bpm: 90, n: 'G5:8 G6:8 D7 r B5:8 e5:8 | B8:8 B5:8 G7:8 G6:8 D7:2 | B7:8 B5:8 G7:8 G5:8 B7 r | D7:1' }
+    ] }
+];
+const GTR_GOALS = {
+  1: ['Pronaći ćeš bilo koji ton na svih šest žica.', 'Naučit ćeš oktavne oblike i pravilo {B} žice.', 'Brzo ćeš nalaziti korijen za solo.'],
+  2: ['Upoznat ćeš pet CAGED oblika.', 'Odsvirat ćeš akord C na pet mjesta uz vrat.', 'Vidjet ćeš kako oblici povezuju cijeli vrat.'],
+  3: ['Ponovit ćeš 1. poziciju pentatonike u osminkama.', 'Naučit ćeš gdje su korijeni u poziciji.', 'Odsvirat ćeš frazu koja završava na korijenu.'],
+  4: ['Naučit ćeš 2. i 3. poziciju pentatonike.', 'Spojit ćeš pozicije klizanjem.', 'Izaći ćeš iz „kutije”.'],
+  5: ['Naučit ćeš 4. i 5. poziciju.', 'Povezat ćeš pentatoniku na cijelom vratu.', 'Svirat ćeš ljestvicu uzduž jedne žice.'],
+  6: ['Dodat ćeš blue notu pentatonici.', 'Naučit ćeš gdje je ♭5 u 1. poziciji.', 'Odsvirat ćeš blues frazu.'],
+  7: ['Naučit ćeš raspored tri note po žici.', 'Odsvirat ćeš G-dur kroz dvije oktave.', 'Postavit ćeš temelj za moduse.'],
+  8: ['Shvatit ćeš odnos dura i relativnog mola.', 'Odsvirat ćeš E-mol s tri note po žici.', 'Osjetit ćeš novo tonalno središte.'],
+  9: ['Upoznat ćeš zvuk dorskog modusa.', 'Odsvirat ćeš A-dorski kroz dvije oktave.', 'Odsvirat ćeš lick koji ističe veliku sekstu.'],
+  10: ['Upoznat ćeš miksolidijski modus.', 'Odsvirat ćeš A-miksolidijski.', 'Naučit ćeš igru male i velike terce u bluesu.'],
+  11: ['Naučit ćeš trozvuke na G-{B}-e žicama.', 'Upoznat ćeš temeljni položaj i obrate.', 'Svirat ćeš C – F – G – C uz minimalni pomak.'],
+  12: ['Prenijet ćeš trozvuke na D-G-{B} žice.', 'Naučit ćeš molske obrate.', 'Svirat ćeš Am – Dm – Em – Am na jednom mjestu.'],
+  13: ['Naučit ćeš drop-2 septakorde.', 'Čut ćeš razliku između maj7, 7, m7 i m7♭5.', 'Vidjet ćeš koji ton mijenja boju akorda.'],
+  14: ['Svirat ćeš I – vi – IV – V trozvucima.', 'Odsvirat ćeš progresiju kao arpeggio.', 'Naučit ćeš ciljati tonove akorda u solu.'],
+  15: ['Upoznat ćeš progresiju ii – V – I.', 'Svirat ćeš septakorde s vođenjem glasova.', 'Odsvirat ćeš arpeggio svakog akorda.'],
+  16: ['Upoznat ćeš molski ii – V – i.', 'Naučit ćeš harmonijski mol.', 'Čut ćeš zašto E7 traži G#.'],
+  17: ['Svirat ćeš blues od 12 taktova sa septakordima.', 'Spojit ćeš blues ljestvicu i miksolidijski.', 'Improvizirat ćeš uz pratnju.']
+};
+
 const fmt = h => h.replaceAll('{B}', nn(11));
 
 /* ---------------- Usmjeravanje ---------------- */
 let cleanup = null;
+function setInst(k) {
+  if (!INSTRUMENTS.includes(k)) return;
+  voice.stop(); R.inst = k; bind(); save(); paintHeader();
+  toast(k === 'guitar' ? 'Gitara – napredni program' : 'Bas – program za početnike');
+  if (location.hash === '#lekcije') route(); else location.hash = 'lekcije';
+}
+function paintHeader() {
+  const b = $('#btnInst'); if (!b) return;
+  $('span', b).textContent = R.inst ? INST().name : 'Instrument';
+  b.setAttribute('aria-label', 'Instrument: ' + (R.inst ? INST().name : 'nije odabran') + ' – promijeni');
+}
+function viewPicker(v) {
+  v.innerHTML = `
+    <section class="picker">
+      <h1>Što sviraš?</h1>
+      <p class="hint">Odaberi instrument. Kasnije ga mijenjaš jednim dodirom u gornjoj traci, a napredak se pamti posebno za svaki.</p>
+      <button class="pick ${R.inst === 'bass' ? 'cur' : ''}" data-k="bass">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="27" y="4" width="10" height="34" rx="2" fill="#4a2b1f"/><path d="M20 36c-8 4-10 14-4 20 5 5 14 5 19 1 4 3 11 2 13-4 2-7-4-12-9-12l-3-6z" fill="#ff5a36"/><path d="M29 4v48M32 4v48M35 4v48" stroke="#ddd7ca" stroke-width="1.2"/><rect x="25" y="40" width="14" height="4" rx="1" fill="#111316"/></svg>
+        <span><b>Bas</b><small>Za početnike · 14 lekcija – od prvih nota do bluesa</small></span>
+      </button>
+      <button class="pick ${R.inst === 'guitar' ? 'cur' : ''}" data-k="guitar">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="28" y="2" width="8" height="34" rx="2" fill="#4a2b1f"/><path d="M18 38c-6 4-7 13-2 18 5 5 14 6 20 2 6 4 14 1 15-6 1-6-4-10-8-10l-3-5c-5 3-15 3-22 1z" fill="#2a64c9"/><circle cx="32" cy="46" r="4" fill="#111316"/><path d="M29.5 2v52M31 2v52M32.5 2v52M34 2v52" stroke="#ddd7ca" stroke-width=".8"/></svg>
+        <span><b>Gitara</b><small>Za napredne · 17 lekcija – ljestvice za soliranje, obrati, progresije i pratnja za improvizaciju</small></span>
+      </button>
+    </section>`;
+  $('.picker', v).addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) setInst(b.dataset.k); });
+}
 const ROUTES = { lekcije: viewLessons, vrat: viewFretboard, metronom: viewMetronome, stimer: viewTuner, vjezbe: viewPractice };
 function route() {
   voice.stop(); if (chatClose) chatClose(); stopAllPlayback = () => {};
   if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } cleanup = null; }
-  const h = location.hash.slice(1) || 'lekcije';
+  let h = location.hash.slice(1) || 'lekcije';
+  if (!R.inst) h = 'instrument';
   const v = $('#view'); v.innerHTML = '';
   let tab = 'lekcije', res;
   const m = h.match(/^lekcija-(\d+)$/);
-  if (m) res = viewLesson(v, +m[1]);
+  if (h === 'instrument') { res = viewPicker(v); tab = ''; }
+  else if (m) res = viewLesson(v, +m[1]);
   else { tab = ROUTES[h] ? h : 'lekcije'; res = ROUTES[tab](v); }
   cleanup = typeof res === 'function' ? res : null;
   $$('#tabs a').forEach(a => { const on = a.dataset.tab === tab; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -504,13 +838,13 @@ function viewLessons(v) {
   const next = LESSONS.find(l => !S.done[l.id]);
   const target = next || LESSONS[LESSONS.length - 1];
   const acc = S.quiz.total ? Math.round(S.quiz.right / S.quiz.total * 100) + '%' : '–';
-  const lead = done === 0 ? 'Dobrodošao u Bas školu!' : next ? 'Nastavi gdje si stao' : 'Sve lekcije su savladane – svaka čast!';
+  const lead = (done === 0 ? `Dobrodošao u SharkGuitars!` : next ? 'Nastavi gdje si stao' : 'Sve lekcije su savladane – svaka čast!') + ` · ${INST().name}, ${INST().level}`;
   v.innerHTML = `
     <section class="hero">
       <p class="lead">${lead}</p>
       <h1>${esc(target.title)}</h1>
       <p>Lekcija ${target.id} · ${esc(target.short)}</p>
-      <a class="btn primary" href="#lekcija-${target.id}">${done === 0 ? 'Kreni s prvom lekcijom' : next ? 'Nastavi lekciju' : 'Ponovi blues'}</a>
+      <a class="btn primary" href="#lekcija-${target.id}">${done === 0 ? 'Kreni s prvom lekcijom' : next ? 'Nastavi lekciju' : 'Ponovi zadnju lekciju'}</a>
       ${heroNeck()}
     </section>
     <div class="stats">
@@ -519,7 +853,7 @@ function viewLessons(v) {
       <div><b>${acc}</b><span>točnost nota</span></div>
     </div>
     <section class="coach home-coach" id="homeCoach" hidden>
-      <div class="coach-top">${AVATAR}<div><b>Imaš pitanje?</b><p>Instruktor ti objašnjava sve o basu – tehniku, ritam, vježbanje.</p></div></div>
+      <div class="coach-top">${AVATAR}<div><b>Imaš pitanje?</b><p>Instruktor ti objašnjava sve o ${INST().loc} – tehniku, ${isGtr() ? 'ljestvice, soliranje' : 'ritam'} i vježbanje.</p></div></div>
       <button class="btn" id="hAsk">Pitaj instruktora</button>
     </section>
     <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${LESSONS.length}" aria-valuenow="${done}" aria-label="Napredak kroz lekcije"><i style="width:${done / LESSONS.length * 100}%"></i></div>
@@ -540,10 +874,11 @@ function heroNeck() {
   let s = '<svg class="neck" viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="hw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3622"/><stop offset="1" stop-color="#2a170f"/></linearGradient></defs><rect width="400" height="110" fill="url(#hw)"/>';
   let x = 30; for (let k = 0; k < 9; k++) { s += `<line x1="${x}" y1="0" x2="${x}" y2="110" stroke="#c9ccd1" stroke-width="2.2" opacity=".8"/>`; x += 52 * Math.pow(0.94, k); }
   s += '<circle cx="132" cy="55" r="5" fill="#e9e1d2" opacity=".7"/><circle cx="226" cy="55" r="5" fill="#e9e1d2" opacity=".7"/>';
-  const ys = [18, 43, 68, 93], ws = [1.4, 2, 2.7, 3.4];
+  const ys = isGtr() ? [12, 29, 46, 63, 80, 97] : [18, 43, 68, 93], ws = isGtr() ? [0.9, 1.1, 1.4, 1.8, 2.2, 2.6] : [1.4, 2, 2.7, 3.4];
   ys.forEach((y, i) => { s += `<line x1="0" y1="${y}" x2="400" y2="${y}" stroke="#ddd7ca" stroke-width="${ws[i]}"/>`; });
-  s += `<line class="vib" x1="0" y1="68" x2="400" y2="68" stroke="#fff" stroke-opacity=".55" stroke-width="2.7"/>`;
-  s += '<circle cx="104" cy="68" r="11" fill="#ff5a36" stroke="#fff" stroke-width="2"/></svg>';
+  const vy = ys[ys.length - 2], vw = ws[ws.length - 2];
+  s += `<line class="vib" x1="0" y1="${vy}" x2="400" y2="${vy}" stroke="#fff" stroke-opacity=".55" stroke-width="${vw}"/>`;
+  s += `<circle cx="104" cy="${vy}" r="${isGtr() ? 9 : 11}" fill="#ff5a36" stroke="#fff" stroke-width="2"/></svg>`;
   return s;
 }
 
@@ -574,6 +909,7 @@ function viewLesson(v, id) {
         <div class="ex-head"><h3 data-say="e${k}">${esc(e.t)}</h3><small>preporuka ${e.bpm} BPM</small></div>
         <button class="ex-say" data-k="${k}" hidden>${ICON.speak}<span>Objasni</span></button>
         <p class="ex-desc">${esc(e.d)}</p>
+        <div class="chordboxes"></div>
         <div class="tabwrap"><div class="tab"></div><div class="bigcount" hidden></div></div>
         <div class="mini-fb fb"></div>
         <div class="ex-ctrl">
@@ -602,14 +938,17 @@ function viewLesson(v, id) {
     const e = L.ex[k], events = parseTab(e.n);
     const tab = makeTab($('.tab', el), events);
     const used = []; const seen = new Set();
-    events.forEach(ev => { if (!ev.rest) { const key = ev.s + ev.f; if (!seen.has(key)) { seen.add(key); used.push(ev); } } });
+    events.forEach(ev => evNotes(ev).forEach(n => { const key = n.s + n.f; if (!seen.has(key)) { seen.add(key); used.push(n); } }));
+    const boxes = $('.chordboxes', el), shapes = new Map();
+    events.forEach(ev => { if (ev.chord) { const key = ev.name + ev.frets.join('-'); if (!shapes.has(key)) shapes.set(key, ev); } });
+    if (shapes.size) boxes.innerHTML = [...shapes.values()].map(ev => chordBox(ev.name, ev.frets)).join(''); else boxes.remove();
     let on = -1;
     const fb = makeFretboard($('.mini-fb', el), {
       orient: 'h', compact: true,
       marks: () => {
-        const cu = on >= 0 && !events[on].rest ? events[on] : null;
+        const cu = on >= 0 ? evNotes(events[on]) : [];
         return used.map(p => {
-          const isOn = cu && cu.s === p.s && cu.f === p.f;
+          const isOn = cu.some(c => c.s === p.s && c.f === p.f);
           return { si: siOf(p.s), f: p.f, cls: isOn ? 'on' : 'ghost', label: isOn ? nn(evMidi(p)) : '' };
         });
       }
@@ -659,11 +998,12 @@ function viewFretboard(v) {
   v.innerHTML = `
     <h1 class="vh">Vrat</h1>
     <div class="seg wide" id="fbMode" role="group" aria-label="Prikaz">
-      <button data-v="tap">Dodir</button><button data-v="all">Sve note</button><button data-v="scale">Ljestvica</button>
+      <button data-v="tap">Dodir</button><button data-v="all">Note</button><button data-v="scale">Ljestvica</button><button data-v="chord">Akordi</button>
     </div>
     <div class="scale-opts" id="scaleOpts">
       <label>Tonika<select id="sRoot">${NAMES.map((_, i) => `<option value="${i}">${esc(nn(i + 60))}</option>`).join('')}</select></label>
-      <label>Ljestvica<select id="sType">${Object.entries(SCALES).map(([k, s]) => `<option value="${k}">${esc(s.n)}</option>`).join('')}</select></label>
+      <label id="sTypeL">Ljestvica<select id="sType">${Object.entries(SCALES).map(([k, s]) => `<option value="${k}">${esc(s.n)}</option>`).join('')}</select></label>
+      <label id="sQualL">Akord<select id="sQual">${Object.entries(QUALS).map(([k, q]) => `<option value="${k}">${esc(q.n)}</option>`).join('')}</select></label>
       <button class="btn" id="sPlay">${ICON.play}<span>Sviraj ljestvicu</span></button>
     </div>
     <p class="scale-notes" id="sNotes"></p>
@@ -671,7 +1011,11 @@ function viewFretboard(v) {
     <div class="fb" id="fb"></div>`;
   const info = $('#fbInfo', v);
   let hit = null, playing = null, timers = [], clock = null;
+  if (!SCALES[st.scale]) st.scale = 'molpent';
+  if (!QUALS[st.qual]) st.qual = '';
   const scalePcs = () => SCALES[st.scale].iv.map(i => (st.root + i) % 12);
+  const chordIv = () => QUALS[st.qual].iv;
+  const playLabel = () => st.mode === 'chord' ? 'Sviraj akord' : 'Sviraj ljestvicu';
   const fb = makeFretboard($('#fb', v), {
     onTap: (si, f) => {
       const m = TUNING()[si] + f; pluck(m, null, 1.6);
@@ -681,9 +1025,16 @@ function viewFretboard(v) {
     },
     marks: () => {
       const tun = TUNING(), ms = [];
-      if (st.mode !== 'tap') {
+      if (st.mode === 'chord') {
+        const iv = chordIv();
+        tun.forEach((o, si) => { for (let f = 0; f <= INST().frets; f++) {
+          const rel = ((o + f - st.root) % 12 + 12) % 12;
+          if (!iv.includes(rel)) continue;
+          ms.push({ si, f, cls: rel === 0 ? 'root' : 'ct', label: IV_LABEL[rel] });
+        } });
+      } else if (st.mode !== 'tap') {
         const pcs = st.mode === 'scale' ? scalePcs() : null;
-        tun.forEach((o, si) => { for (let f = 0; f <= 12; f++) {
+        tun.forEach((o, si) => { for (let f = 0; f <= INST().frets; f++) {
           const pc = (o + f) % 12;
           if (pcs && !pcs.includes(pc)) continue;
           ms.push({ si, f, cls: pcs && pc === st.root ? 'root' : '', label: nn(o + f) });
@@ -696,27 +1047,33 @@ function viewFretboard(v) {
   });
   const paint = () => {
     $$('#fbMode button', v).forEach(b => b.classList.toggle('on', b.dataset.v === st.mode));
-    $('#scaleOpts', v).hidden = st.mode !== 'scale';
-    $('#sRoot', v).value = st.root; $('#sType', v).value = st.scale;
+    $('#scaleOpts', v).hidden = st.mode !== 'scale' && st.mode !== 'chord';
+    $('#sTypeL', v).hidden = st.mode !== 'scale'; $('#sQualL', v).hidden = st.mode !== 'chord';
+    $('#sRoot', v).value = st.root; $('#sType', v).value = st.scale; $('#sQual', v).value = st.qual;
+    if (!clock) $('#sPlay', v).innerHTML = ICON.play + '<span>' + playLabel() + '</span>';
     const sn = $('#sNotes', v);
-    sn.hidden = st.mode !== 'scale';
-    sn.innerHTML = `Note: <b>${scalePcs().map(pc => esc(nn(pc + 60))).join(' · ')}</b> — crveno je tonika.`;
+    sn.hidden = st.mode !== 'scale' && st.mode !== 'chord';
+    sn.innerHTML = st.mode === 'chord'
+      ? `Tonovi: <b>${chordIv().map(i => esc(nn(st.root + i + 60)) + ' (' + IV_LABEL[i] + ')').join(' · ')}</b> — crveno je korijen. Svaki raspored ovih tonova na tri ili četiri susjedne žice je jedan obrat.`
+      : `Note: <b>${scalePcs().map(pc => esc(nn(pc + 60))).join(' · ')}</b> — crveno je tonika.`;
     fb.draw();
   };
   $('#fbMode', v).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.mode = b.dataset.v; save(); paint(); });
   $('#sRoot', v).addEventListener('change', e => { st.root = +e.target.value; save(); paint(); });
   $('#sType', v).addEventListener('change', e => { st.scale = e.target.value; save(); paint(); });
-  const stopScale = () => { if (clock) clock.stop(); clock = null; clearVis(); playing = null; $('#sPlay', v).innerHTML = ICON.play + '<span>Sviraj ljestvicu</span>'; fb.draw(); };
+  $('#sQual', v).addEventListener('change', e => { st.qual = e.target.value; save(); paint(); });
+  const stopScale = () => { if (clock) clock.stop(); clock = null; clearVis(); playing = null; $('#sPlay', v).innerHTML = ICON.play + '<span>' + playLabel() + '</span>'; fb.draw(); };
   $('#sPlay', v).addEventListener('click', () => {
     if (clock) { stopScale(); return; }
     const c = audio(); if (!c) return;
     practiced();
+    if (st.mode === 'chord') { strum(voicing(st.root, chordIv()).map((m, j) => ({ m, key: 's' + j })), c.currentTime + 0.05, 2.2, 0.5, 'gtr'); return; }
     const tun = TUNING(), rootFret = ((st.root - tun[0] % 12) + 12) % 12, base = tun[0] + rootFret;
     const up = SCALES[st.scale].iv.map(i => base + i).concat([base + 12]);
     const seq = up.concat(up.slice(0, -1).reverse());
     const pos = seq.map(m => {
       let best = null;
-      tun.forEach((o, si) => { const f = m - o; if (f < 0 || f > 12) return; const sc = Math.abs(f - (rootFret + 1.5)) + si * 0.01; if (!best || sc < best.sc) best = { si, f, sc }; });
+      tun.forEach((o, si) => { const f = m - o; if (f < 0 || f > INST().frets) return; const sc = Math.abs(f - (rootFret + 1.5)) + si * 0.01; if (!best || sc < best.sc) best = { si, f, sc }; });
       return best;
     });
     const t0 = c.currentTime + 0.1, step = 0.38; let idx = 0;
@@ -830,12 +1187,12 @@ function viewMetronome(v) {
 }
 
 /* ---------------- Pogled: štimer ---------------- */
-function yin(b, sr) {
+function yin(b, sr, fmax = 500, fmin = 27) {
   let rms = 0; for (let i = 0; i < b.length; i++) rms += b[i] * b[i];
   rms = Math.sqrt(rms / b.length); if (rms < 0.006) return -1;
   const ds = 4, n = Math.floor(b.length / ds), x = new Float32Array(n);
   for (let i = 0; i < n; i++) { const j = i * ds; x[i] = (b[j] + b[j + 1] + b[j + 2] + b[j + 3]) * 0.25; }
-  const sr2 = sr / ds, tMin = Math.max(2, Math.floor(sr2 / 500)), tMax = Math.min(Math.floor(sr2 / 27), Math.floor(n / 2));
+  const sr2 = sr / ds, tMin = Math.max(2, Math.floor(sr2 / fmax)), tMax = Math.min(Math.floor(sr2 / fmin), Math.floor(n / 2));
   const W = n - tMax, d = new Float32Array(tMax + 2);
   d[0] = 1; let run = 0;
   for (let t = 1; t <= tMax; t++) {
@@ -878,12 +1235,12 @@ function viewTuner(v) {
     <section class="card">
       <h2>Referentni tonovi</h2>
       <p class="hint">Dodirni žicu i poslušaj kako treba zvučati. Okreći ključ dok tvoja žica ne zvuči jednako.</p>
-      <div class="strings" id="tStrings">${tun.map((m, si) => `<button data-si="${si}"><b>${esc(nn(m))}</b><small>${hz(freq(m))} Hz</small></button>`).join('')}</div>
+      <div class="strings" id="tStrings">${tun.map((m, si) => `<button data-si="${si}"><b>${esc(strLabel(m))}</b><small>${hz(freq(m))} Hz</small></button>`).join('')}</div>
     </section>
     <aside class="tips"><h2>Kako štimati</h2><ul>
       <li>Zatezanjem žice ton raste, otpuštanjem pada.</li>
       <li>Ako je ton previsok, prvo ga spusti ispod, pa polako dođi gore do točne visine – tako žica bolje drži štim.</li>
-      <li>Drži mobitel blizu basa i sviraj jednu po jednu žicu, ostale priguši rukom.</li>
+      <li>Drži mobitel blizu ${INST().gen} i sviraj jednu po jednu žicu, ostale priguši rukom.</li>
     </ul></aside>`;
   $('#tStrings', v).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pluck(tun[+b.dataset.si], null, 2.6); });
   let stream = null, an = null, timer = null, hist = [], silent = 0;
@@ -934,7 +1291,7 @@ function viewTuner(v) {
 
 /* ---------------- Pogled: vježbe ---------------- */
 function viewPractice(v) {
-  const TABS = [['note', 'Note'], ['find', 'Pronađi'], ['ear', 'Sluh'], ['stats', 'Napredak']];
+  const TABS = [['note', 'Note'], ['find', 'Pronađi'], ['ear', 'Sluh'], ['jam', 'Pratnja'], ['stats', 'Napredak']];
   v.innerHTML = `<h1 class="vh">Vježbe</h1>
     <div class="seg wide" id="pTabs" role="tablist">${TABS.map(([k, n]) => `<button data-v="${k}" role="tab">${n}</button>`).join('')}</div>
     <div id="pBody"></div>`;
@@ -944,7 +1301,7 @@ function viewPractice(v) {
     S.pTab = k; save();
     $$('#pTabs button', v).forEach(b => { const on = b.dataset.v === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     const b = $('#pBody', v); b.innerHTML = '';
-    sub = ({ note: quizNote, find: quizFind, ear: quizEar, stats: statsView })[k](b) || null;
+    sub = ({ note: quizNote, find: quizFind, ear: quizEar, jam: jamView, stats: statsView })[k](b) || null;
   };
   $('#pTabs', v).addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
   show(TABS.some(t => t[0] === S.pTab) ? S.pTab : 'note');
@@ -1041,12 +1398,76 @@ const INTERVALS = [
   { n: 'Oktava', s: 12, h: 'ista nota, više' }
 ];
 function quizEar(b) {
+  if (!isGtr()) return quizInterval(b);
+  b.innerHTML = `<div class="seg wide sub-seg" id="eMode"><button data-v="iv">Intervali</button><button data-v="ch">Akordi</button></div><div id="eBody"></div>`;
+  let sub = null;
+  const show = m => {
+    if (sub) sub(); S.earMode = m; save();
+    $$('#eMode button', b).forEach(x => x.classList.toggle('on', x.dataset.v === m));
+    const body = $('#eBody', b); body.innerHTML = '';
+    sub = (m === 'ch' ? quizChord : quizInterval)(body);
+  };
+  $('#eMode', b).addEventListener('click', e => { const x = e.target.closest('button'); if (x) show(x.dataset.v); });
+  show(S.earMode === 'ch' ? 'ch' : 'iv');
+  return () => { if (sub) sub(); };
+}
+const CHORD_Q = [
+  { n: 'Dur', q: '', h: 'stabilno, vedro' }, { n: 'Mol', q: 'm', h: 'tužno, mekano' },
+  { n: 'Smanjeni', q: 'dim', h: 'napeto, nestabilno' }, { n: 'Povećani', q: 'aug', h: 'lebdeće, kao u snu' },
+  { n: 'Dominantni 7', q: '7', h: 'traži razrješenje – blues i rock' }, { n: 'maj7', q: 'maj7', h: 'mekano, sanjivo – jazz i soul' },
+  { n: 'm7', q: 'm7', h: 'opušteno molsko – funk i soul' }
+];
+function quizChord(b) {
+  const st = { score: 0, total: 0, run: 0 };
+  let q = null, lock = false, timer = null;
+  b.innerHTML = `
+    <div class="card">
+      <p class="qprompt">Poslušaj akord. Koje je vrste?</p>
+      <p class="hint">Akord se prvo svira ton po ton, pa zajedno. Kad soliraš, ovo ti govori koja ljestvica pristaje.</p>
+      <button class="btn primary big wide" id="cP">${ICON.replay}<span>Ponovi</span></button>
+      <p class="feedback" id="cF" aria-live="polite"></p>
+      <div class="answers ivs" id="cA">${CHORD_Q.map((c, i) => `<button class="wide" data-i="${i}">${esc(c.n)}</button>`).join('')}</div>
+      <span class="qscore" id="cS">${scoreLine(st)}</span>
+    </div>
+    <aside class="tips"><h2>Kako zvuče</h2><ul>${CHORD_Q.map(c => `<li><b>${esc(c.n)}</b> – ${esc(c.h)}</li>`).join('')}</ul></aside>`;
+  const play = () => {
+    const c = audio(); if (!c || !q) return;
+    const t = c.currentTime + 0.05, ms = QUALS[q.c.q].iv.map(i => q.root + i);
+    ms.forEach((m, j) => pluck(m, t + j * 0.3, 0.5, 0.7, 'a' + j, 'gtr'));
+    strum(ms.map((m, j) => ({ m, key: 'b' + j })), t + ms.length * 0.3 + 0.2, 1.8, 0.5, 'gtr');
+  };
+  const newQ = autoplay => {
+    let c; do { c = CHORD_Q[rnd(CHORD_Q.length)]; } while (q && c === q.c && Math.random() < 0.6);
+    q = { root: 48 + rnd(8), c }; lock = false;
+    $$('#cA button', b).forEach(x => x.className = 'wide');
+    $('#cF', b).textContent = ''; $('#cF', b).className = 'feedback';
+    if (autoplay) play();
+  };
+  $('#cP', b).addEventListener('click', () => { if (!q) newQ(false); play(); });
+  $('#cA', b).addEventListener('click', e => {
+    const btn = e.target.closest('button'); if (!btn || lock || !q) return;
+    lock = true;
+    const c = CHORD_Q[+btn.dataset.i], ok = c === q.c;
+    record('earc', ok, st);
+    btn.classList.add(ok ? 'ok' : 'bad');
+    if (!ok) $(`#cA button[data-i="${CHORD_Q.indexOf(q.c)}"]`, b).classList.add('ok');
+    const fe = $('#cF', b); fe.className = 'feedback ' + (ok ? 'ok' : 'bad');
+    fe.textContent = ok ? 'Točno! Sljedeći…' : `To je bio ${q.c.n}. Poslušaj još jednom.`;
+    $('#cS', b).textContent = scoreLine(st);
+    if (!ok) play();
+    timer = setTimeout(() => newQ(true), ok ? 1400 : 4200);
+  });
+  newQ(false);
+  $('#cF', b).textContent = 'Dodirni Ponovi za prvi primjer.';
+  return () => clearTimeout(timer);
+}
+function quizInterval(b) {
   const st = { score: 0, total: 0, run: 0 };
   let q = null, lock = false, timer = null;
   b.innerHTML = `
     <div class="card">
       <p class="qprompt">Poslušaj dva tona. Koji je to interval?</p>
-      <p class="hint">Prvi ton je uvijek niži. Interval je razmak između dva tona – basisti ga stalno koriste.</p>
+      <p class="hint">Prvi ton je uvijek niži. Interval je razmak između dva tona – ${isGtr() ? 'na njima se grade akordi i fraze' : 'basisti ga stalno koriste'}.</p>
       <button class="btn primary big wide" id="eP">${ICON.replay}<span>Ponovi</span></button>
       <p class="feedback" id="eF" aria-live="polite"></p>
       <div class="answers ivs" id="eA">${INTERVALS.map((iv, i) => `<button class="wide" data-i="${i}">${esc(iv.n)}</button>`).join('')}</div>
@@ -1056,7 +1477,7 @@ function quizEar(b) {
   const play = () => { const c = audio(); if (!c || !q) return; const t = c.currentTime + 0.05; pluck(q.root, t, 0.75); pluck(q.root + q.iv.s, t + 0.8, 1.1); };
   const newQ = autoplay => {
     let iv; do { iv = INTERVALS[rnd(INTERVALS.length)]; } while (q && iv === q.iv && Math.random() < 0.6);
-    q = { root: 33 + rnd(12), iv }; lock = false;
+    q = { root: (isGtr() ? 45 : 33) + rnd(12), iv }; lock = false;
     $$('#eA button', b).forEach(x => x.className = 'wide');
     $('#eF', b).textContent = ''; $('#eF', b).className = 'feedback';
     if (autoplay) play();
@@ -1078,6 +1499,98 @@ function quizEar(b) {
   newQ(false);
   $('#eF', b).textContent = 'Dodirni Ponovi za prvi primjer.';
   return () => clearTimeout(timer);
+}
+
+/* ---------------- Pratnja za improvizaciju ---------------- */
+const JAMS = {
+  blues: { n: 'Blues (12 taktova)', key: 9, scale: 'blues', bars: [['I', '7'], ['I', '7'], ['I', '7'], ['I', '7'], ['IV', '7'], ['IV', '7'], ['I', '7'], ['I', '7'], ['V', '7'], ['IV', '7'], ['I', '7'], ['V', '7']], tip: 'Blues ljestvica; na svakom akordu pogodi njegovu tercu.' },
+  rock: { n: 'Mol rock (i – ♭VI – ♭VII – i)', key: 4, scale: 'molpent', bars: [['i', 'm'], ['bVI', ''], ['bVII', ''], ['i', 'm']], tip: 'Mol pentatonika – najlakši početak improvizacije.' },
+  pop: { n: 'I – vi – IV – V', key: 7, scale: 'dur', bars: [['I', ''], ['vi', 'm'], ['IV', ''], ['V', '']], tip: 'Dur ljestvica ili dur pentatonika; ciljaj tonove akorda.' },
+  iiVI: { n: 'ii – V – I', key: 0, scale: 'dur', bars: [['ii', 'm7'], ['V', '7'], ['I', 'maj7'], ['I', 'maj7']], tip: 'Dur ljestvica; na promjeni akorda pogodi tercu novog akorda.' },
+  minor: { n: 'Molski ii – V – i', key: 9, scale: 'harmmol', bars: [['ii', 'm7b5'], ['V', '7'], ['i', 'm'], ['i', 'm']], tip: 'Harmonijski mol – posebno vodica (G# u A) preko V7.' },
+  dorian: { n: 'Dorski vamp (i7 – IV7)', key: 9, scale: 'dorski', bars: [['i', 'm7'], ['i', 'm7'], ['IV', '7'], ['IV', '7']], tip: 'Dorski modus – istakni veliku sekstu.' },
+  mixo: { n: 'Miksolidijski vamp (I – ♭VII – IV – I)', key: 9, scale: 'miks', bars: [['I', ''], ['bVII', ''], ['IV', ''], ['I', '']], tip: 'Miksolidijski – mala septima daje rock zvuk.' }
+};
+const DEG = { I: 0, i: 0, ii: 2, iii: 4, IV: 5, V: 7, vi: 9, bVI: 8, bVII: 10 };
+const QSUF = { '': '', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', m7b5: 'm7♭5', dim: 'dim', aug: 'aug' };
+function jamView(b) {
+  const J = S.jam; if (!JAMS[J.prog]) J.prog = 'blues';
+  b.innerHTML = `
+    <section class="card jam">
+      <div class="jam-now">
+        <div><small>Akord</small><b id="jNow">–</b></div>
+        <div><small>Sljedeći</small><span id="jNext">–</span></div>
+        <div><small>Takt</small><span id="jBar">–</span></div>
+      </div>
+      <div class="beats" id="jBeats"><i class="acc"></i><i></i><i></i><i></i></div>
+      <button class="btn primary big wide" id="jGo">${ICON.play}<span>Pokreni pratnju</span></button>
+      <div class="jam-opts">
+        <label>Progresija<select id="jProg">${Object.entries(JAMS).map(([k, j]) => `<option value="${k}">${esc(j.n)}</option>`).join('')}</select></label>
+        <label>Tonalitet<select id="jKey">${NAMES.map((_, i) => `<option value="${i}">${esc(nn(i + 60))}</option>`).join('')}</select></label>
+        <label class="jtempo">Tempo<span><input type="range" id="jBpm" min="50" max="180" step="5" aria-label="Tempo pratnje"><output id="jBpmO"></output></span></label>
+      </div>
+      <p class="scale-notes" id="jTip"></p>
+    </section>
+    <div class="legend jam-legend"><span><i class="lg-root2"></i>korijen akorda</span><span><i class="lg-ct"></i>tonovi akorda</span><span><i class="lg-sc"></i>ostale note ljestvice</span></div>
+    <div class="fb" id="jFb"></div>`;
+  const prog = () => JAMS[J.prog];
+  const chordAt = i => { const bars = prog().bars, [d, q] = bars[((i % bars.length) + bars.length) % bars.length], root = (J.key + DEG[d]) % 12; return { root, q, iv: QUALS[q].iv, name: nn(root + 60) + QSUF[q] }; };
+  let cur = null, running = false, clock = null, next = 0, beat = 0, bar = 0;
+  const fb = makeFretboard($('#jFb', b), {
+    marks: () => {
+      const sc = SCALES[prog().scale].iv.map(i => (J.key + i) % 12), tun = TUNING(), ms = [];
+      const ch = cur || chordAt(0), cpcs = ch.iv.map(i => (ch.root + i) % 12);
+      tun.forEach((o, si) => { for (let f = 0; f <= INST().frets; f++) {
+        const pc = (o + f) % 12, inC = cpcs.includes(pc);
+        if (!inC && !sc.includes(pc)) continue;
+        ms.push({ si, f, cls: pc === ch.root ? 'root' : inC ? 'ct' : '', label: nn(o + f) });
+      } });
+      return ms;
+    }
+  });
+  const paint = () => {
+    $('#jProg', b).value = J.prog; $('#jKey', b).value = J.key; $('#jBpm', b).value = J.bpm; $('#jBpmO', b).textContent = J.bpm;
+    const P = prog();
+    $('#jTip', b).innerHTML = `Ljestvica: <b>${esc(nn(J.key + 60))} ${esc(SCALES[P.scale].n.toLowerCase())}</b> — ${esc(P.tip)}`;
+    const ch = cur || chordAt(0), nx = chordAt(running ? bar + 1 : 1);
+    $('#jNow', b).textContent = ch.name; $('#jNext', b).textContent = nx.name;
+    $('#jBar', b).textContent = running ? `${(bar % P.bars.length) + 1} / ${P.bars.length}` : `– / ${P.bars.length}`;
+    fb.draw();
+  };
+  const flashBeat = k => $$('#jBeats i', b).forEach((d, i) => d.classList.toggle('on', i === k));
+  const tick = () => {
+    while (next < ctx.currentTime + 0.15) {
+      const spb = 60 / J.bpm, t = next, ch = chordAt(bar);
+      click(t, beat === 0 ? 1 : 0);
+      if (beat === 0 || beat === 2) strum(voicing(ch.root, ch.iv).map((m, j) => ({ m, key: 'j' + j })), t, spb * 1.85, beat === 0 ? 0.36 : 0.28, 'gtr');
+      if (isGtr()) {
+        const r = 28 + ((ch.root - 28) % 12 + 12) % 12, line = [r, r + 7, r + 12, r + 7];
+        pluck(line[beat], t, spb * 0.9, 0.75, 'jb', 'bass');
+      }
+      const bb = beat, br = bar;
+      vis(t, () => { flashBeat(bb); if (bb === 0) { cur = chordAt(br); bar = br; paint(); } });
+      next += spb; beat++;
+      if (beat >= 4) { beat = 0; bar++; }
+    }
+  };
+  const stop = () => {
+    running = false; if (clock) clock.stop(); clock = null; clearVis(); flashBeat(-1); wake(false);
+    cur = null; bar = 0; $('#jGo', b).innerHTML = ICON.play + '<span>Pokreni pratnju</span>'; $('#jGo', b).classList.add('primary'); paint();
+  };
+  $('#jGo', b).addEventListener('click', () => {
+    if (running) { stop(); return; }
+    const c = audio(); if (!c) return;
+    voice.stop(); practiced(); wake(true);
+    running = true; next = c.currentTime + 0.12; beat = 0; bar = 0; cur = chordAt(0);
+    clock = new Clock(tick); clock.start();
+    $('#jGo', b).innerHTML = ICON.stop + '<span>Zaustavi</span>'; $('#jGo', b).classList.remove('primary');
+    paint();
+  });
+  $('#jProg', b).addEventListener('change', e => { J.prog = e.target.value; J.key = prog().key; save(); paint(); });
+  $('#jKey', b).addEventListener('change', e => { J.key = +e.target.value; save(); paint(); });
+  $('#jBpm', b).addEventListener('input', e => { J.bpm = +e.target.value; $('#jBpmO', b).textContent = J.bpm; save(); });
+  paint();
+  return stop;
 }
 
 function statsView(b) {
@@ -1114,6 +1627,7 @@ function statsView(b) {
         <li><span>Koja nota? – točnost</span><span>${pct(S.quiz)} · najbolji niz ${S.quiz.best}</span></li>
         <li><span>Pronađi – točnost</span><span>${pct(S.find)} · najbolji niz ${S.find.best}</span></li>
         <li><span>Sluh – točnost</span><span>${pct(S.ear)} · najbolji niz ${S.ear.best}</span></li>
+        ${isGtr() ? `<li><span>Sluh za akorde – točnost</span><span>${pct(S.earc)} · najbolji niz ${S.earc.best}</span></li>` : ''}
       </ul>
     </section>`;
 }
@@ -1126,35 +1640,37 @@ function openSettings() {
   sh.innerHTML = `<div class="sheet-back"></div>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="stT">
       <h2 id="stT">Postavke</h2>
-      <div class="row"><span>Broj žica<small>4 (E A D G) ili 5 (B E A D G)</small></span><div class="seg" id="stStr"><button data-v="4">4</button><button data-v="5">5</button></div></div>
+      <div class="row"><span>Instrument<small>${INST().name} · ${INST().level}. Svaki instrument ima svoj napredak.</small></span><button class="btn" id="stInstB">Promijeni</button></div>
+      ${isGtr() ? '' : '<div class="row"><span>Broj žica<small>4 (E A D G) ili 5 (B E A D G)</small></span><div class="seg" id="stStr"><button data-v="4">4</button><button data-v="5">5</button></div></div>'}
       <div class="row"><span>Naziv note B / H<small>U hrvatskoj tradiciji nota B zove se H.</small></span><div class="seg" id="stH"><button data-v="0">B</button><button data-v="1">H</button></div></div>
-      <label class="row"><span>Zvuk za mali zvučnik<small>Tonovi oktavu više – bolje se čuju na mobitelu.</small></span><input type="checkbox" class="switch" id="stSmall"></label>
+      ${isGtr() ? '' : '<label class="row"><span>Zvuk za mali zvučnik<small>Tonovi oktavu više – bolje se čuju na mobitelu.</small></span><input type="checkbox" class="switch" id="stSmall"></label>'}
       ${installEvt ? '<div class="row"><span>Instaliraj aplikaciju<small>Radi i bez interneta.</small></span><button class="btn primary" id="stInst">Instaliraj</button></div>' : ''}
       <p class="hint">Na iPhoneu aplikaciju instaliraš preko <b>Dijeli → Dodaj na početni zaslon</b>. Ako ne čuješ zvuk, provjeri prekidač za tihi način rada.</p>
       <div class="row"><span>Kalibracija snimanja<small>${S.rec.cal.hp != null || S.rec.cal.sp != null ? 'Spremljena – obriši ako promijeniš slušalice ili mobitel.' : 'Još nije napravljena.'}</small></span><button class="btn" id="stCal">Obriši</button></div>
-      <div class="row"><span>Napredak<small>Briše lekcije, niz i rezultate.</small></span><button class="btn" id="stReset">Obriši</button></div>
+      <div class="row"><span>Napredak (${INST().name.toLowerCase()})<small>Briše lekcije, niz i rezultate samo za ${INST().acc}.</small></span><button class="btn" id="stReset">Obriši</button></div>
       <button class="btn primary wide" id="stClose" style="margin-top:12px">Gotovo</button>
     </div>`;
   sh.hidden = false;
   const paint = () => {
     $$('#stStr button', sh).forEach(x => x.classList.toggle('on', +x.dataset.v === S.settings.strings));
     $$('#stH button', sh).forEach(x => x.classList.toggle('on', +x.dataset.v === (S.settings.hName ? 1 : 0)));
-    $('#stSmall', sh).checked = S.settings.small;
+    const sm = $('#stSmall', sh); if (sm) sm.checked = S.settings.small;
   };
   let changed = false;
-  $('#stStr', sh).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; S.settings.strings = +x.dataset.v; changed = true; save(); paint(); });
+  $('#stInstB', sh).addEventListener('click', () => { close(); location.hash = 'instrument'; });
+  if ($('#stStr', sh)) $('#stStr', sh).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; S.settings.strings = +x.dataset.v; changed = true; save(); paint(); });
   $('#stH', sh).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; S.settings.hName = x.dataset.v === '1'; changed = true; save(); paint(); });
-  $('#stSmall', sh).addEventListener('change', e => { S.settings.small = e.target.checked; save(); pluck(33, null, 1); });
+  if ($('#stSmall', sh)) $('#stSmall', sh).addEventListener('change', e => { S.settings.small = e.target.checked; save(); pluck(33, null, 1); });
   const inst = $('#stInst', sh);
   if (inst) inst.addEventListener('click', async () => { installEvt.prompt(); try { await installEvt.userChoice; } catch (e) { /* */ } installEvt = null; inst.closest('.row').remove(); });
   $('#stCal', sh).addEventListener('click', e => { S.rec.cal = { hp: null, sp: null }; save(); changed = true; e.target.textContent = 'Obrisano'; e.target.disabled = true; });
   let armed = false;
   $('#stReset', sh).addEventListener('click', e => {
     if (!armed) { armed = true; e.target.textContent = 'Sigurno? Dodirni opet'; e.target.classList.add('primary'); return; }
-    const keep = S.settings, keepCal = S.rec.cal; S = JSON.parse(JSON.stringify(DEFAULTS)); S.settings = keep; S.rec.cal = keepCal; save(); changed = true;
+    const keepCal = S.rec.cal; R.profiles[R.inst || 'bass'] = mergeProfile(null); bind(); S.rec.cal = keepCal; save(); changed = true;
     e.target.textContent = 'Obrisano'; e.target.disabled = true; e.target.classList.remove('primary');
   });
-  const close = () => { sh.hidden = true; sh.innerHTML = ''; document.removeEventListener('keydown', onEsc); $('#btnSettings').focus(); if (changed) route(); };
+  const close = () => { sh.hidden = true; sh.innerHTML = ''; document.removeEventListener('keydown', onEsc); $('#btnSettings').focus(); if (changed) { bind(); route(); } };
   const onEsc = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onEsc);
   $('.sheet-back', sh).addEventListener('click', close);
@@ -1302,6 +1818,74 @@ function detectOnsets(x, sr, noiseEnd) {
   }
   return out;
 }
+// Spektralni detektor početka nota (za gitaru): novi ton donosi nove frekvencije
+// čak i kad prethodne žice još zvone. Logaritamski spektralni tok (spectral flux).
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc;
+      }
+    }
+  }
+}
+function detectOnsetsSF(x, sr, noiseEnd) {
+  const N = 1024, hop = Math.max(64, Math.round(sr * 0.005));
+  const nF = Math.floor((x.length - N) / hop); if (nF < 20) return [];
+  let pk = 0; for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); if (v > pk) pk = v; }
+  const norm = pk > 0 ? 1 / pk : 1;
+  const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const kMin = Math.max(1, Math.round(70 / sr * N)), kMax = Math.min(N / 2, Math.round(6000 / sr * N));
+  const re = new Float64Array(N), im = new Float64Array(N);
+  let prev = new Float32Array(kMax), cur = new Float32Array(kMax);
+  const flux = new Float32Array(nF), en = new Float32Array(nF);
+  for (let f = 0; f < nF; f++) {
+    const s0 = f * hop;
+    for (let i = 0; i < N; i++) { re[i] = x[s0 + i] * win[i] * norm; im[i] = 0; }
+    fftInPlace(re, im);
+    let fl = 0, e = 0;
+    for (let k = kMin; k < kMax; k++) {
+      const m = Math.log(1 + 400 * Math.hypot(re[k], im[k]) * 2 / N);
+      cur[k] = m; const d = m - prev[k]; if (d > 0) fl += d; e += m;
+    }
+    flux[f] = f ? fl : 0; en[f] = e;
+    const t = prev; prev = cur; cur = t;
+  }
+  // prag iz tišine prije prvog takta (odbrojavanje) i lokalni prosjek
+  const nfEnd = Math.min(nF, Math.max(0, Math.floor((noiseEnd * sr - N / 2) / hop)));
+  let mu = 0, sd = 0;
+  if (nfEnd > 20) { for (let f = 1; f < nfEnd; f++) mu += flux[f]; mu /= nfEnd - 1; for (let f = 1; f < nfEnd; f++) sd += (flux[f] - mu) ** 2; sd = Math.sqrt(sd / (nfEnd - 1)); }
+  const sortedF = Array.from(flux).sort((a, b) => a - b), p95 = sortedF[Math.floor(nF * 0.95)] || 0;
+  const absT = Math.max(mu + 5 * sd, p95 * 0.2);
+  const out = [], minGap = Math.round(0.05 * sr / hop), L2 = Math.round(1.5 * sr / hop);
+  for (let f = 3; f < nF - 3; f++) {
+    const v = flux[f];
+    if (v < absT) continue;
+    let isMax = true; for (let k = f - 3; k <= f + 3; k++) if (flux[k] > v) { isMax = false; break; }
+    if (!isMax) continue;
+    // izmjereno na sintetičkim snimkama: pravi početci su ≥2× jači od okoline
+    // i ≥40 % najjačeg okidanja u blizini; lažni (zvonjenje, titranje) ispod toga
+    let m = 0, c = 0; for (let k = Math.max(0, f - 20); k <= Math.min(nF - 1, f + 10); k++) { m += flux[k]; c++; }
+    if (v < (m / c) * 2.0) continue;
+    let lm = 0; for (let k = Math.max(0, f - L2); k <= Math.min(nF - 1, f + L2); k++) if (flux[k] > lm) lm = flux[k];
+    if (v < lm * 0.3) continue;
+    const t = (f * hop + N / 2) / sr;
+    const prevO = out[out.length - 1];
+    if (prevO && f - prevO.f < minGap) { if (v > prevO.v) out[out.length - 1] = { f, t, v }; continue; }
+    out.push({ f, t, v });
+  }
+  return out;
+}
+
 // Usporedba snimljenih nota s očekivanima
 function scoreTake(onsets, exp, x, sr) {
   const used = new Set(), res = [];
@@ -1313,10 +1897,12 @@ function scoreTake(onsets, exp, x, sr) {
     if (best < 0) { res.push({ i: e.i, bar: e.bar, cls: 'miss' }); return; }
     used.add(best);
     const o = onsets[best], dev = (o.t - e.t) * 1000;
-    let cls = Math.abs(dev) <= 50 ? 'ok' : 'close', pitch = null;
+    // akord se trza preko više žica (~60 ms), pa ima širu toleranciju
+    let cls = Math.abs(dev) <= (e.midi == null ? 75 : 50) ? 'ok' : 'close', pitch = null;
+    const prevM = exp.slice(Math.max(0, j - 3), j).map(p => p.midi).filter(m => m != null);
     // visina tona: dva neovisna mjerenja; "kriva nota" samo ako se oba slažu
-    const until = Math.min(gn, 0.45) - 0.03, votes = [];
-    for (const [a0, a1] of [[0.035, 0.15], [0.1, 0.26]]) {
+    const until = Math.min(gn, 0.45) - 0.03, votes = [], mds = [];
+    for (const [a0, a1] of (e.midi == null ? [] : [[0.035, 0.15], [0.1, 0.26]])) {
       const e1 = Math.min(a1, until); if (e1 - a0 < 0.06) continue;
       const s0 = Math.floor((o.t + a0) * sr), s1 = Math.floor((o.t + e1) * sr);
       if (s0 < 0 || s1 > x.length) continue;
@@ -1324,10 +1910,16 @@ function scoreTake(onsets, exp, x, sr) {
       for (let i = 0; i < seg.length; i++) { const v = Math.abs(seg[i]); if (v > pk) pk = v; }
       if (!pk) continue;
       for (let i = 0; i < seg.length; i++) seg[i] *= 0.5 / pk;
-      const f = yin(seg, sr);
-      if (f > 0) { const md = 69 + 12 * Math.log2(f / 440), diff = ((md - e.midi) % 12 + 18) % 12 - 6; votes.push(Math.abs(diff) <= 0.7); }
+      const f = isGtr() ? yin(seg, sr, 1100, 75) : yin(seg, sr, 500);
+      if (f > 0) {
+        const md = 69 + 12 * Math.log2(f / 440), near = m => Math.abs(((md - m) % 12 + 18) % 12 - 6) <= 0.7;
+        if (near(e.midi)) votes.push(true);
+        else if (!prevM.some(near)) { votes.push(false); mds.push(md); } // ton prethodne note koja još zvoni nije dokaz krive note
+      }
     }
     if (votes.length) pitch = votes.length === 2 ? (votes[0] || votes[1]) : (votes[0] ? true : null);
+    // "kriva nota" samo ako su oba mjerenja isti, stabilan ton
+    if (pitch === false && (mds.length < 2 || Math.abs(mds[0] - mds[1]) > 0.5)) pitch = null;
     if (pitch === false) cls = 'wrong';
     res.push({ i: e.i, bar: e.bar, cls, dev, pitch });
   });
@@ -1353,7 +1945,7 @@ function flash(el, acc) {
 }
 function tipText(sc, calibrated) {
   const t = [];
-  if (sc.miss > sc.N * 0.3) t.push('Dosta nota nisam čuo – sviraj malo jače ili približi mobitel basu.');
+  if (sc.miss > sc.N * 0.3) t.push(`Dosta nota nisam čuo – sviraj malo jače ili približi mobitel ${INST().loc}.`);
   if (sc.mean < -20) t.push(`U prosjeku žuriš ${Math.round(-sc.mean)} ms – opusti se i pričekaj klik.`);
   else if (sc.mean > 20) t.push(`U prosjeku kasniš ${Math.round(sc.mean)} ms – sviraj odlučnije, točno na klik.`);
   else if (sc.ok + sc.close > 0) t.push('Tempo ti je stabilan – nema žurenja ni kasnjenja.');
@@ -1377,7 +1969,7 @@ function mountRec(el, L, k, e, events, tab) {
   const beatsOf = []; let tb = 0; events.forEach(ev => { beatsOf.push(tb); tb += ev.d; });
   const info = () => {
     const cal = S.rec.cal[S.rec.mode], best = S.rec.best[key];
-    msg.innerHTML = (S.rec.mode === 'sp' ? 'Bez slušalica: metronom samo treperi, a aplikacija ništa ne svira dok snimaš.' : 'Sa slušalicama: čuješ metronom, a mikrofon čuje samo tvoj bas.')
+    msg.innerHTML = (S.rec.mode === 'sp' ? 'Bez slušalica: metronom samo treperi, a aplikacija ništa ne svira dok snimaš.' : `Sa slušalicama: čuješ metronom, a mikrofon čuje samo ${isGtr() ? 'tvoju gitaru' : 'tvoj bas'}.`)
       + (cal == null ? ' <b>Prvo napravi kalibraciju</b> (20 sekundi) za točan rezultat. <button type="button" class="linkbtn" data-a="cal">Kalibriraj</button>'
                      : ' Kalibrirano ✓ <button type="button" class="linkbtn" data-a="cal">Ponovi kalibraciju</button>')
       + (best ? ` · najbolje: <b>${best.score}%</b>` : '');
@@ -1417,7 +2009,7 @@ function mountRec(el, L, k, e, events, tab) {
     msg.textContent = 'Analiziram…';
     await new Promise(res => setTimeout(res, 30));
     const rel = t => t - rec.t0;
-    const onsets = detectOnsets(rec.x, sr, rel(r.start) - 0.15);
+    const onsets = (isGtr() ? detectOnsetsSF : detectOnsets)(rec.x, sr, rel(r.start) - 0.15);
     if (isCal) {
       const ds = [];
       for (let i = 0; i < 8; i++) {
@@ -1440,7 +2032,7 @@ function mountRec(el, L, k, e, events, tab) {
     const calibrated = S.rec.cal[mode] != null;
     const off = calibrated ? S.rec.cal[mode] : defaultOffset(mode);
     const exp = [];
-    events.forEach((ev, i) => { if (!ev.rest) exp.push({ i, t: rel(r.start + beatsOf[i] * spb) + off, midi: evMidi(ev), bar: Math.floor(beatsOf[i] / 4 + 1e-9) }); });
+    events.forEach((ev, i) => { if (!ev.rest) exp.push({ i, t: rel(r.start + beatsOf[i] * spb) + off, midi: ev.chord ? null : evMidi(ev), bar: Math.floor(beatsOf[i] / 4 + 1e-9) }); });
     const sc = scoreTake(onsets, exp, rec.x, sr);
     if (window.__basDebug) window.__basDebug({ onsets: onsets.map(o => o.t), exp: exp.map(x => x.t), res: sc.res });
     last = { rec, r, off, spb, exp, sc, bpm, mode, calibrated, totalBeats };
@@ -1510,7 +2102,7 @@ function mountRec(el, L, k, e, events, tab) {
 /* ---------------- AI instruktor ----------------
    Unutar Claudea: pravi AI razgovor (sample), Claudeov glas (tts) i diktiranje.
    Na vlastitom hostingu: hrvatski glas preglednika (ako postoji) za čitanje lekcija. */
-const GOALS = {
+const BASS_GOALS = {
   1: ['Upoznat ćeš dijelove basa.', 'Naučit ćeš imena četiri žice: E, A, D i G.', 'Odsvirat ćeš prve note na praznim žicama.'],
   2: ['Namjestit ćeš pravilno držanje basa.', 'Naučit ćeš trzati naizmjence kažiprstom i srednjim prstom.', 'Vježbat ćeš prelazak s jedne žice na drugu.'],
   3: ['Naučit ćeš čitati tablaturu.', 'Saznat ćeš što znače crte, brojevi i pauze.', 'Odsvirat ćeš svoj prvi tab.'],
@@ -1529,7 +2121,7 @@ const GOALS = {
 const AVATAR = '<svg class="coach-av" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4c10 0 18 5 18 13 0 11-10 23-18 27C16 40 6 28 6 17 6 9 14 4 24 4z" fill="#ff5a36"/><circle cx="18" cy="19" r="2.6" fill="#111316"/><circle cx="30" cy="19" r="2.6" fill="#111316"/><path d="M17 27c4 4 10 4 14 0" stroke="#111316" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>';
 const plain = h => String(h).replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const sayClean = t => plain(t)
-  .replace(/\b([BEADG])(\d{1,2})\b/g, (_, s, f) => f === '0' ? `prazna ${s} žica` : `${s} žica, prag ${f}`)
+  .replace(/\b([BEADGe])(\d{1,2})\b/g, (_, s, f) => { const n = s === 'e' ? 'visoka E' : s; return f === '0' ? `prazna ${n} žica` : `${n} žica, prag ${f}`; })
   .replace(/BPM/g, 'otkucaja u minuti').replace(/4\/4/g, 'četiri četvrtine')
   .replace(/[„”"]/g, '').replace(/\s[–—]\s/g, ', ').replace(/(\w)–(\w)/g, '$1 $2').replace(/\s*→\s*/g, ', pa ');
 
@@ -1626,13 +2218,16 @@ let stopAllPlayback = () => {};
 const chats = new Map();
 let chatClose = null;
 function aiContext(L) {
-  const tun = TUNING().map(nn).join(' ');
+  const tun = TUNING().map(strLabel).join(' ');
   const done = LESSONS.filter(l => S.done[l.id]).map(l => l.id);
-  let ctxT = `Ti si topao, strpljiv instruktor bas gitare u mobilnoj aplikaciji „Bas škola”. Učenik je potpuni početnik.
-PRAVILA: Odgovaraj isključivo na hrvatskom. Budi jednostavan i ohrabrujuć, najviše oko 120 riječi, u kratkim odlomcima. Ne koristi markdown (bez zvjezdica, naslova i tablica); za popis koristi crticu na početku retka. Tekst će se možda čitati naglas, pa piši prirodnim rečenicama. Ako pitanje nije o basu ili glazbi, ljubazno vrati razgovor na bas. Ne postavljaj medicinske dijagnoze; kod boli savjetuj odmor i stručnu pomoć. Kad primjer pomaže, pokaži ga alatom pokazi_tab umjesto da pišeš tab u tekstu.
-APLIKACIJA: kartice Lekcije (14 lekcija), Vrat (interaktivni vrat, prikaz ljestvica), Metronom (s trenerom brzine), Štimer (mikrofon i referentni tonovi), Vježbe (kvizovi „Note”, „Pronađi”, „Sluh” i napredak).
-UČENIK: bas ima ${TUNING().length} žica (${tun}); notu B naziva „${nn(11)}”. Savladane lekcije: ${done.length ? done.join(', ') : 'još nijedna'}. Niz vježbanja: ${streak()} dana.
-ZAPIS TABA u lekcijama: "E5" = žica E, 5. prag, četvrtinka; ":8" osminka, ":2" polovinka; "r" pauza; "*4" ponovi; "|" takt.`;
+  const who = isGtr()
+    ? 'Ti si iskusan, topao instruktor električne i akustične gitare u mobilnoj aplikaciji „SharkGuitars”. Učenik je napredni gitarist: zna otvorene i barre akorde te power akorde (kvinte), a želi naučiti ljestvice da bolje solira, te obrate akorda i progresije. Smiješ koristiti glazbenu teoriju, ali je objasni kratko i praktično.'
+    : 'Ti si topao, strpljiv instruktor bas gitare u mobilnoj aplikaciji „SharkGuitars”. Učenik je potpuni početnik.';
+  let ctxT = `${who}
+PRAVILA: Odgovaraj isključivo na hrvatskom. Budi jasan i ohrabrujuć, najviše oko 120 riječi, u kratkim odlomcima. Ne koristi markdown (bez zvjezdica, naslova i tablica); za popis koristi crticu na početku retka. Tekst će se možda čitati naglas, pa piši prirodnim rečenicama. Ako pitanje nije o ${INST().loc} ili glazbi, ljubazno vrati razgovor na ${INST().acc}. Ne postavljaj medicinske dijagnoze; kod boli savjetuj odmor i stručnu pomoć. Kad primjer pomaže, pokaži ga alatom pokazi_tab umjesto da pišeš tab u tekstu.
+APLIKACIJA: kartice Lekcije (${LESSONS.length} lekcija), Vrat (interaktivni vrat: note, ljestvice i akordi s obratima), Metronom (s trenerom brzine), Štimer (mikrofon i referentni tonovi), Vježbe (kvizovi „Note”, „Pronađi”, „Sluh”, Pratnja za improvizaciju uz progresije i Napredak). U svakoj vježbi može se snimiti i dobiti ocjenu ritma.
+UČENIK: ${INST().name.toLowerCase()} ima ${TUNING().length} žica (${tun}); notu B naziva „${nn(11)}”. Savladane lekcije: ${done.length ? done.join(', ') : 'još nijedna'}. Niz vježbanja: ${streak()} dana.
+ZAPIS TABA u lekcijama: "E5" = žica E, 5. prag, četvrtinka; ":8" osminka, ":2" polovinka; "r" pauza; "*4" ponovi; "|" takt.${isGtr() ? ' "e" je visoka E žica. Akord: "Am[x-0-2-2-1-0]:2" – pragovi od najdeblje prema najtanjoj žici, x = ne svira.' : ''}`;
   if (L) ctxT += `
 TRENUTNA LEKCIJA ${L.id}/${LESSONS.length}: ${L.title} (cjelina: ${UNITS[L.u]}).
 Ciljevi: ${GOALS[L.id].join(' ')}
@@ -1646,7 +2241,7 @@ ${L.ex.map((e, i) => `${i + 1}. ${e.t} – ${e.d} Tempo ${e.bpm} BPM. Tab: ${e.n
 function tabTool(msg) {
   return {
     name: 'pokazi_tab',
-    description: 'Prikaži učeniku kratak primjer bas linije koji može preslušati gumbom Sviraj. Zapis: tokeni odvojeni razmakom. "E5" = žica E, 5. prag, traje četvrtinku. Žice: ' + TUNING().map(m => MIDI_LETTER[m]).join(', ') + '; pragovi 0–12. Dodaj ":8" za osminku, ":2" za polovinku, ":1" za cijelu notu. "r" je pauza (npr. "r" ili "r:8"). "|" odvaja taktove. Mjera je 4/4: svaki takt ima točno 4 dobe. Najviše 4 takta.',
+    description: 'Prikaži učeniku kratak primjer ' + (isGtr() ? 'gitarske fraze ili akorda' : 'bas linije') + ' koji može preslušati gumbom Sviraj. Zapis: tokeni odvojeni razmakom. "E5" = žica E, 5. prag, traje četvrtinku. Žice od najdeblje: ' + TUNING().map(m => MIDI_LETTER[m]).join(', ') + '; pragovi 0–' + INST().frets + '. Dodaj ":8" za osminku, ":2" za polovinku, ":1" za cijelu notu. "r" je pauza (npr. "r" ili "r:8"). "|" odvaja taktove. Mjera je 4/4: svaki takt ima točno 4 dobe. Najviše 4 takta.' + (isGtr() ? ' Akord se piše kao "Am[x-0-2-2-1-0]:2" – ime, pa pragovi za svih 6 žica od najdeblje do najtanje (x = ne svira).' : ''),
     inputSchema: { type: 'object', properties: { tab: { type: 'string', description: 'npr. "E5 E5 A7 A7 | E5 r A7 r"' }, bpm: { type: 'number', description: 'tempo, 50–120' }, naslov: { type: 'string', description: 'kratak naslov primjera' } }, required: ['tab'] },
     execute(input) {
       const src = String(input && input.tab || '').slice(0, 400);
@@ -1656,7 +2251,8 @@ function tabTool(msg) {
       for (const e of ev) {
         if (!e.d) throw new Error('Nepoznato trajanje u zapisu.');
         beats += e.d;
-        if (!e.rest && (!(e.s in LETTER_MIDI) || !tun.includes(LETTER_MIDI[e.s]) || !(e.f >= 0 && e.f <= 12))) throw new Error('Neispravna nota: ' + e.s + e.f + '. Dopuštene žice: ' + tun.map(m => MIDI_LETTER[m]).join(', ') + ', pragovi 0–12.');
+        if (e.chord && (!isGtr() || e.frets.length !== tun.length || !e.chord.length)) throw new Error('Akord mora imati pragove za svih ' + tun.length + ' žica, npr. Am[x-0-2-2-1-0].');
+        for (const n of evNotes(e)) if (!(n.s in LETTER_MIDI) || !tun.includes(LETTER_MIDI[n.s]) || !(n.f >= 0 && n.f <= INST().frets)) throw new Error('Neispravna nota: ' + n.s + n.f + '. Dopuštene žice: ' + tun.map(m => MIDI_LETTER[m]).join(', ') + ', pragovi 0–' + INST().frets + '.');
       }
       if (beats > 16.001) throw new Error('Primjer je predug – najviše 4 takta (16 doba).');
       const bpm = Math.max(50, Math.min(120, Math.round(+input.bpm || 70)));
@@ -1672,17 +2268,18 @@ function openChat(lessonId, autoQ) {
   const msgs = chats.get(key);
   const sh = $('#sheet');
   const chips = L ? ['Objasni mi ovu lekciju jednostavnije', 'Kako da odsviram prvu vježbu?', 'Ne ide mi – što radim krivo?', 'Daj mi još jednu vježbu']
+                  : isGtr() ? ['Kako da bolje soliram?', 'Koja ljestvica preko kojeg akorda?', 'Kako vježbati brzinu?', 'Objasni mi CAGED']
                   : ['Kako da počnem?', 'Koliko trebam vježbati dnevno?', 'Što je tablatura?', 'Kako da naštimam bas?'];
   sh.innerHTML = `<div class="sheet-back"></div>
     <div class="sheet-panel chat-panel" role="dialog" aria-modal="true" aria-labelledby="chT">
-      <div class="chat-head">${AVATAR}<div><h2 id="chT">Instruktor</h2><small>${L ? 'Lekcija ' + L.id + ': ' + esc(L.title) : 'Opća pitanja o basu'}</small></div>
+      <div class="chat-head">${AVATAR}<div><h2 id="chT">Instruktor</h2><small>${L ? 'Lekcija ' + L.id + ': ' + esc(L.title) : 'Opća pitanja o ' + INST().loc}</small></div>
         <button class="icon-btn" id="chX" aria-label="Zatvori razgovor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="msgs" id="chM"></div>
       <div class="chips" id="chC">${chips.map(c => `<button type="button">${esc(c)}</button>`).join('')}</div>
       <label class="chk" id="chVL"><input type="checkbox" id="chV"> Čitaj odgovore naglas</label>
       <form class="composer" id="chF">
         <button type="button" class="icon-btn mic" id="chMic" hidden aria-label="Postavi pitanje glasom">${ICON.mic}</button>
-        <textarea id="chI" rows="1" placeholder="Pitaj nešto o basu…" aria-label="Tvoje pitanje"></textarea>
+        <textarea id="chI" rows="1" placeholder="Pitaj nešto o ${INST().loc}…" aria-label="Tvoje pitanje"></textarea>
         <button class="btn primary" id="chS" aria-label="Pošalji">${ICON.send}</button>
       </form>
     </div>`;
@@ -1696,7 +2293,7 @@ function openChat(lessonId, autoQ) {
     box.innerHTML = '';
     if (!msgs.length) {
       const d = document.createElement('div'); d.className = 'msg ai';
-      d.textContent = L ? `Bok! Ja sam tvoj instruktor. Gledamo lekciju „${L.title}”. Pitaj me bilo što – kako držati ruku, zašto nešto zuji ili da ti objasnim vježbu.` : 'Bok! Ja sam tvoj instruktor basa. Pitaj me bilo što o sviranju, vježbanju ili opremi.';
+      d.textContent = L ? `Bok! Ja sam tvoj instruktor. Gledamo lekciju „${L.title}”. Pitaj me bilo što – ${isGtr() ? 'kako spojiti pozicije, koju ljestvicu preko kojeg akorda' : 'kako držati ruku, zašto nešto zuji'} ili da ti objasnim vježbu.` : `Bok! Ja sam tvoj instruktor ${INST().gen}. Pitaj me bilo što o sviranju, vježbanju ili opremi.`;
       box.append(d);
     }
     msgs.forEach(m => {
@@ -1793,6 +2390,8 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 /* ---------------- Pokretanje ---------------- */
 load();
 $('#btnSettings').addEventListener('click', openSettings);
+$('#btnInst').addEventListener('click', () => { location.hash = 'instrument'; });
+paintHeader();
 window.addEventListener('hashchange', route);
 route();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

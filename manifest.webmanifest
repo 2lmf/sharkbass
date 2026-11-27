@@ -1,7 +1,7 @@
 {
-  "name": "Bas škola – nauči svirati bas",
-  "short_name": "Bas škola",
-  "description": "Lekcije za početnike, interaktivni vrat, metronom, štimer i vježbe za bas gitaru.",
+  "name": "SharkGuitars – bas i gitara",
+  "short_name": "SharkGuitars",
+  "description": "Bas za početnike i gitara za napredne: lekcije, ljestvice za soliranje, akordi, pratnja, metronom, štimer i snimanje.",
   "lang": "hr",
   "start_url": "./#lekcije",
   "scope": "./",
