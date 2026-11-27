@@ -1,5 +1,5 @@
 /* SharkGuitars – service worker: aplikacija radi i bez interneta */
-const VERSION = 'sharkguitars-v5';
+const VERSION = 'sharkguitars-v6';
 const FONTS = 'basskola-fonts';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
