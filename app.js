@@ -1537,6 +1537,38 @@ function quizInterval(b) {
    Objašnjenje se slaže iz onoga što je trenutno odabrano na ekranu: vidi se kao tekst,
    može se poslušati (glas), a razgovor s AI instruktorom dobiva isti kontekst. */
 const pragova = n => { const a = Math.abs(n) % 10, b = Math.abs(n) % 100; return n + ' ' + (a === 1 && b !== 11 ? 'prag' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'praga' : 'pragova'); };
+// engleski izrazi: u tekstu ⟦…⟧ – prikazuje se u zagradi, a glas ih preskače
+const enHtml = h => h.replace(/⟦([^⟧]*)⟧/g, '<span class="en">($1)</span>');
+const en = t => `<span class="en">(${t})</span>`;
+const GLOSSARY = [
+  ['Boje akorda, proširenja', 'chord extensions, color chords', 'dodani tonovi (6, 7, 9, 11, 13) iznad osnovnog akorda'],
+  ['Raspored (oblik) akorda', 'voicing', 'kako su tonovi akorda složeni na vratu'],
+  ['Obrat, inverzija', 'inversion', 'najniži ton akorda nije korijen'],
+  ['Temeljni položaj', 'root position', 'korijen je najniži ton'],
+  ['1. / 2. / 3. obrat', '1st / 2nd / 3rd inversion', 'u basu je terca / kvinta / septima'],
+  ['Akord s basom', 'slash chord', 'npr. C/E – C-dur s E u basu'],
+  ['Trozvuk / septakord', 'triad / seventh chord', 'akord od tri / četiri različita tona'],
+  ['Korijen, terca, kvinta, septima', 'root, third, fifth, seventh', 'tonovi akorda: 1, 3, 5, 7'],
+  ['Seksta, nona, undecima, tercdecima', 'sixth, ninth, eleventh, thirteenth', '6, 9, 11, 13'],
+  ['Dur / mol / dominantni', 'major / minor / dominant', 'vrste akorda'],
+  ['Smanjeni / povećani / polusmanjeni', 'diminished / augmented / half-diminished (m7♭5)', 'dim, aug, m7♭5'],
+  ['Vođenje glasova', 'voice leading', 'prijelaz između akorda uz najmanje pomicanja tonova'],
+  ['Grupa žica', 'string set', 'npr. G-H-e – tri susjedne žice'],
+  ['Drop-2 raspored', 'drop 2 voicing', 'septakord na četiri susjedne žice'],
+  ['Sustav CAGED', 'CAGED system', 'pet oblika punog akorda uz vrat'],
+  ['Progresija', 'chord progression', 'niz akorda'],
+  ['Kadenca / kadencijski 6/4', 'cadence / cadential 6/4', 'završetak fraze; I⁶₄ – V – I'],
+  ['Frigijska polukadenca', 'Phrygian half cadence', 'u molu: iv⁶ – V'],
+  ['Bas linija', 'bass line', 'niz najnižih tonova'],
+  ['Ljestvica / modus / tonalitet', 'scale / mode / key', 'skup tonova / ljestvica s drugim središtem / „dom” pjesme'],
+  ['Tonika / subdominanta / dominanta', 'tonic / subdominant / dominant', 'I, IV i V stupanj'],
+  ['Prstomet', 'fingering', 'koji prst ide na koji ton'],
+  ['Pratnja (jazz)', 'comping', 'sviranje akorda ispod solista']
+];
+const glossaryHtml = () => `<details class="card glossary"><summary><h2>Pojmovnik ${en('glossary')}</h2></summary>
+  <table class="stack"><thead><tr><th>Hrvatski</th><th>Engleski</th><th>Značenje</th></tr></thead><tbody>
+  ${GLOSSARY.map(([h, e, d]) => `<tr><td><b>${esc(h)}</b></td><td>${esc(e)}</td><td>${esc(d)}</td></tr>`).join('')}</tbody></table></details>`;
+const INV_EN = ['root position', '1st inversion', '2nd inversion', '3rd inversion'];
 const INT_NAME = { '1': 'korijen', '3': 'velika terca', '♭3': 'mala terca', '5': 'kvinta', '♭5': 'smanjena kvinta', '#5': 'povećana kvinta', '7': 'velika septima', '♭7': 'mala septima', '6': 'seksta', '9': 'nona', '♭9': 'mala nona', '#9': 'povišena nona', '11': 'undecima', '13': 'tercdecima', '4': 'kvarta' };
 const FNAME = { 1: 'kažiprst', 2: 'srednji prst', 3: 'prstenjak', 4: 'mali prst' };
 const FIG3 = ['', '⁶', '⁶₄'], FIG4 = ['⁷', '⁶₅', '⁴₃', '⁴₂'];
@@ -1550,7 +1582,7 @@ const INV_USE = [
 ];
 const SUF_SAY = { 'm7♭5': ' mol sedam s malom kvintom', maj9: ' maj devet', maj7: ' maj sedam', m11: ' mol jedanaest', m9: ' mol devet', m7: ' mol sedam', m6: ' mol šest', '6/9': ' šest-devet', add9: ' add devet', '7sus4': ' sedam sus četiri', '7♭9': ' sedam, mala nona', '7#9': ' sedam, povišena nona', '13': ' trinaest', '9': ' devet', '7': ' sedam', '6': ' šest', m: ' mol', dim: ' smanjeni', aug: ' povećani' };
 const noteSay = (L, a) => a === '#' ? L + 'is' : a === '♭' ? (L === 'B' ? 'B' : (L === 'E' || L === 'A') ? L + 's' : L + 'es') : L;
-const toSpeech = t => sayClean(String(t)
+const toSpeech = t => sayClean(String(t).replace(/\s*⟦[^⟧]*⟧/g, '')
   .replace(/\b([A-H])(#|♭)?(m7♭5|maj9|maj7|m11|m9|m7|m6|6\/9|add9|7sus4|7♭9|7#9|13|9|7|6|m|dim|aug)?(?:\/([A-H])(#|♭)?)?(?![\wčćšđžČĆŠĐŽ])/g,
     (all, L, a, suf, bl, ba) => (!a && !suf && !bl) ? all : noteSay(L, a) + (suf ? SUF_SAY[suf] : '') + (bl ? ' s basom ' + noteSay(bl, ba) : ''))
   .replace(/[⁶⁷⁴][₄₅₃₂]?/g, m => ' ' + (FIG_SAY[m] || ''))
@@ -1576,7 +1608,7 @@ function ctxCoach(host, o) {
     </section>`;
   const txt = $('.say-text', host), lb = $('.cc-listen', host), ab = $('.cc-ask', host);
   let lines = [];
-  const refresh = () => { lines = o.lines() || []; txt.innerHTML = lines.map(l => `<p data-cs="${l.id}">${esc(l.text)}</p>`).join(''); };
+  const refresh = () => { lines = o.lines() || []; txt.innerHTML = lines.map(l => `<p data-cs="${l.id}">${enHtml(esc(l.text))}</p>`).join(''); };
   const onLine = id => $$('[data-cs]', txt).forEach(p => p.classList.toggle('say', !!id && p.dataset.cs === id));
   const onState = on => { lb.innerHTML = on ? ICON.stop + '<span>Zaustavi</span>' : ICON.speak + '<span>Objasni mi naglas</span>'; if (!on) onLine(null); };
   voice.subs.add(onState); voice.lineSubs.add(onLine);
@@ -1720,17 +1752,19 @@ function viewInversions(v) {
   if (!isGtr()) { location.hash = 'lekcije'; return null; }
   const I = S.inv;
   v.innerHTML = `
-    <h1 class="vh">Obrati akorda</h1>
-    <details class="explain"><summary>Što je obrat?</summary>
-      <p><b>C-dur</b> čine tri tona: <b>C, E i G</b>. Obrat su <b>isti tonovi drugim redom</b> – ovisno o tome koji je najniži. <b>Temeljni položaj</b>: C dolje. <b>1. obrat</b>: E (terca) dolje. <b>2. obrat</b>: G (kvinta) dolje. Septakordi imaju i <b>3. obrat</b> (septima dolje).</p>
-      <p><b>Oznake:</b> obrat se piše kao akord s basom iza kose crte – <b>C/E</b>, <b>C/G</b>, <b>C7/B♭</b> – ili brojkama uz stupanj: <b>I⁶</b> (1. obrat), <b>I⁶₄</b> (2. obrat), a kod septakorda <b>V⁶₅</b>, <b>V⁴₃</b> i <b>V⁴₂</b>.</p>
-      <p><b>Zašto obrati?</b> Obrnuti akordi su manje stabilni od temeljnog položaja, pa daju osjećaj kretanja. Omogućuju glatku bas liniju (korak po korak umjesto skokova) i osvježe akord koji dugo traje.</p>
-      <p><b>Česti obrasci</b> (probaj ih u kartici Progresija): <b>C – C/E – F – G</b> – bas se penje korak po korak, kao u „Thinking Out Loud”; <b>C/G – G – C</b> – kadencijski 6/4, bas stoji na G; <b>Am – Dm/F – E</b> – frigijska polukadenca u molu, bas pada pola tona na E.</p>
-      <p>Na gitari se svaki obrat svira na drugom mjestu vrata – zato isti akord možeš uhvatiti na 4–7 mjesta i birati onaj najbliži ruci. I otvoreni akordi (npr. E-dur) zapravo su sastavljeni od manjih obrnutih trozvuka s udvojenim tonovima.</p>
+    <h1 class="vh">Obrati akorda ${en('chord inversions')}</h1>
+    <details class="explain"><summary>Što je obrat (inverzija)? ${en('inversion')}</summary>
+      <p><b>C-dur</b> čine tri tona: <b>C, E i G</b>. Obrat (inverzija) su <b>isti tonovi drugim redom</b> – ovisno o tome koji je najniži. <b>Temeljni položaj</b> ${en('root position')}: C dolje. <b>1. obrat</b> ${en('1st inversion')}: E (terca) dolje. <b>2. obrat</b> ${en('2nd inversion')}: G (kvinta) dolje. Septakordi ${en('seventh chords')} imaju i <b>3. obrat</b> ${en('3rd inversion')} – septima dolje.</p>
+      <p><b>Oznake:</b> obrat se piše kao akord s basom ${en('slash chord')} iza kose crte – <b>C/E</b>, <b>C/G</b>, <b>C7/B♭</b> – ili brojkama uz stupanj ${en('figured bass')}: <b>I⁶</b> (1. obrat), <b>I⁶₄</b> (2. obrat), a kod septakorda <b>V⁶₅</b>, <b>V⁴₃</b> i <b>V⁴₂</b>.</p>
+      <p><b>Zašto obrati?</b> Obrnuti akordi su manje stabilni od temeljnog položaja, pa daju osjećaj kretanja. Omogućuju vođenje glasova ${en('voice leading')} i glatku bas liniju ${en('bass line')} – korak po korak umjesto skokova – i osvježe akord koji dugo traje.</p>
+      <p><b>Česti obrasci</b> (probaj ih u kartici Progresija): <b>C – C/E – F – G</b> – bas se penje korak po korak, kao u „Thinking Out Loud”; <b>C/G – G – C</b> – kadencijski 6/4 ${en('cadential 6/4')}, bas stoji na G; <b>Am – Dm/F – E</b> – frigijska polukadenca ${en('Phrygian half cadence')} u molu, bas pada pola tona na E.</p>
+      <p>Na gitari se svaki obrat svira na drugom mjestu vrata – zato isti akord možeš uhvatiti na 4–7 mjesta i birati onaj najbliži ruci. I otvoreni akordi (npr. E-dur) zapravo su sastavljeni od manjih obrnutih trozvuka ${en('inverted triads')} s udvojenim tonovima.</p>
+      <p><b>Obrat ili CAGED?</b> Obrat govori <b>koji je ton u basu</b>; CAGED ${en('CAGED system')} govori <b>gdje je na vratu</b> oblik punog akorda. Isti oblik može biti i jedno i drugo.</p>
       <p><b>Kako vježbati:</b> 1) akorde ljestvice u istom obratu, jedan za drugim uz vrat; 2) cijelu progresiju ili standard (npr. „Autumn Leaves”) u jednom dijelu vrata, samo najbližim obratima; 3) ii – V – I s obratima pa bez njih – i usporedi zvuk.</p>
     </details>
     <div class="seg wide" id="invTabs" role="tablist"><button data-v="inv">Obrati</button><button data-v="caged">CAGED</button><button data-v="lead">Progresija</button><button data-v="quiz">Kviz</button></div>
-    <div id="invBody"></div>`;
+    <div id="invBody"></div>
+    ${glossaryHtml()}`;
   let sub = null;
   const show = k => {
     if (sub) { try { sub(); } catch (e) { console.error(e); } }
@@ -1816,6 +1850,7 @@ function invShapesView(b) {
       <label>Oznake<span class="seg" id="iLab"><button type="button" data-v="iv">1-3-5</button><button type="button" data-v="note">Note</button></span></label>
     </div>
     <div class="seg wide grp" id="iGrp"></div>
+    <p class="hint small-hint">Grupa žica ${en('string set')}:</p>
     <p class="inv-sum" id="iSum"></p>
     <div class="shapes" id="iStrip"></div>
     <div class="legend"><span><i class="lg-root2"></i>korijen (1)</span><span><i class="lg-ct"></i>terca (3)</span><span><i class="lg-sc"></i>kvinta (5)</span><span><i class="lg-7"></i>septima (7)</span></div>
@@ -1832,7 +1867,7 @@ function invShapesView(b) {
       const sh = shapes[sel];
       if (sh) {
         const fig = figOf(iv.length, sh.bass), nm = slash(I.root, I.q, iv, sh.bass);
-        L.push({ id: 'i2', text: `Odabran je ${INV_NAMES[sh.bass].toLowerCase()} – ${nm}${fig ? ', oznaka ' + fig : ''}. Najniži ton je ${nn(I.root + iv[sh.bass] + 60)} (${INT_NAME[IV_LABEL[iv[sh.bass]]]}), ${sh.lo ? 'oko ' + sh.lo + '. praga' : 'u otvorenom položaju'}.` });
+        L.push({ id: 'i2', text: `Odabran je ${INV_NAMES[sh.bass].toLowerCase()} ⟦${INV_EN[sh.bass]}⟧ – ${nm}${fig ? ', oznaka ' + fig : ''}. Najniži ton je ${nn(I.root + iv[sh.bass] + 60)} (${INT_NAME[IV_LABEL[iv[sh.bass]]]}), ${sh.lo ? 'oko ' + sh.lo + '. praga' : 'u otvorenom položaju'}.` });
         L.push({ id: 'i3', text: INV_USE[sh.bass] });
       } else L.push({ id: 'i2', text: 'Dodirni bilo koji dijagram pa ću ti objasniti taj obrat.' });
       L.push({ id: 'i4', text: 'Kad uz metronom prošetaš sve oblike, prešao si isti akord preko cijelog vrata. U kartici Progresija vidi kako obrati spajaju različite akorde.' });
@@ -1909,7 +1944,7 @@ function invCagedView(b) {
     $$('#cQ button', b).forEach(x => x.classList.toggle('on', x.dataset.v === I.cq));
     shapes = cagedShapes(I.root, I.cq); sel = -1;
     const name = nn(I.root + 60) + QSUF[I.cq];
-    $('#cSum', b).innerHTML = `Puni akord <b>${esc(name)}</b> u ${shapes.length} oblika uz vrat. To su oblici otvorenih akorda C, A, G, E i D, pomaknuti tako da daju ${esc(name)} – kao barre akordi koje već znaš.`;
+    $('#cSum', b).innerHTML = `Sustav CAGED ${en('CAGED system')}: puni akord <b>${esc(name)}</b> u ${shapes.length} oblika uz vrat. To su oblici otvorenih akorda C, A, G, E i D, pomaknuti tako da daju ${esc(name)} – kao barre akordi koje već znaš.`;
     const items = shapes.map(sh => ({ name, frets6: sh.frets6, cap: sh.n, sub: sh.lo ? `od ${sh.lo}. praga` : 'otvoreno' }));
     markStrip = shapeStrip($('#cStrip', b), items, i => pick(i));
     if (!fb) fb = wideFb($('#cFb', b), marks); else fb.draw();
@@ -1931,12 +1966,12 @@ function invLeadView(b) {
   const G = () => ALLG[I.pgrp];
   const presets = leadPresets();
   b.innerHTML = `
-    <p class="hint">Upiši akorde (npr. <b>C Am F G</b>), a aplikacija za svaki odabere obrat prema cilju koji izabereš – najčešće <b>najbliži prethodnom</b>, da se ruka pomiče što manje.</p>
+    <p class="hint">Upiši akorde (npr. <b>C Am F G</b>), a aplikacija za svaki odabere obrat prema cilju koji izabereš – najčešće <b>najbliži prethodnom</b>, da se ruka pomiče što manje. To je vođenje glasova ${en('voice leading')}.</p>
     <div class="chips" id="lPre">${presets.map((p, i) => `<button type="button" data-i="${i}">${esc(p.label || p.t)}</button>`).join('')}</div>
     <form class="inv-ctl" id="lForm"><label class="grow">Akordi<input id="lIn" type="text" autocomplete="off" spellcheck="false" value="${esc(I.prog)}"></label><button class="btn primary">Pronađi put</button></form>
     <div class="grp-wrap" id="lGrp">
-      <span class="grp-l">Tri žice</span>${INV_GROUPS3.map((g, i) => `<button type="button" data-v="${i}">${esc(gname(g))}</button>`).join('')}
-      <span class="grp-l">Četiri žice</span>${INV_GROUPS4.map((g, i) => `<button type="button" data-v="${i + INV_GROUPS3.length}">${esc(gname(g))}</button>`).join('')}
+      <span class="grp-l">Tri žice – trozvuci ${en('triads')}</span>${INV_GROUPS3.map((g, i) => `<button type="button" data-v="${i}">${esc(gname(g))}</button>`).join('')}
+      <span class="grp-l">Četiri žice – septakordi, drop-2 ${en('drop 2 voicings')}</span>${INV_GROUPS4.map((g, i) => `<button type="button" data-v="${i + INV_GROUPS3.length}">${esc(gname(g))}</button>`).join('')}
     </div>
     <div class="inv-ctl">
       <label>Cilj<span class="seg" id="lMode"><button type="button" data-v="hand">Mirna ruka</button><button type="button" data-v="bass">Glatki bas</button><button type="button" data-v="same">Isti obrat</button><button type="button" data-v="root">Bez obrata</button></span></label>
@@ -2111,6 +2146,7 @@ const TYPE_INFO = {
   '7': 'osnovni dominantni – blues i rock', '9': 'funk i soul (James Brown)', '13': 'jazz i blues – zvuk big banda', '7sus4': 'lebdeće, prije razrješenja',
   '7b9': 'napeto – vuče prema molu', '7s9': '„Hendrix akord” – rock i funk'
 };
+const TYPE_EN = { maj7: 'major seventh', '6': 'sixth chord', '69': 'six-nine', maj9: 'major ninth', add9: 'added ninth', m7: 'minor seventh', m6: 'minor sixth', m9: 'minor ninth', m11: 'minor eleventh', '7': 'dominant seventh', '9': 'dominant ninth', '13': 'dominant thirteenth', '7sus4': 'seventh suspended fourth', '7b9': 'seventh flat nine', '7s9': 'seventh sharp nine' };
 // oznake tonova po vrsti akorda (npr. u 13 je seksta „13”, u 7#9 mala terca „#9”)
 const QLAB = { '13': { 9: '13' }, '7s9': { 3: '#9' }, '7b9': { 1: '♭9' }, '7sus4': { 5: '4' }, m11: { 5: '11' }, '69': { 9: '6', 2: '9' }, '6': { 9: '6' }, m6: { 9: '6' } };
 const qLabel = (q, rel) => (QLAB[q] && QLAB[q][rel]) || IV_LABEL[rel];
@@ -2176,12 +2212,13 @@ function viewChords(v) {
   const C = S.chords;
   if (!FAMILIES[C.fam]) C.fam = 'dur';
   v.innerHTML = `
-    <h1 class="vh">Akordi preko vrata</h1>
-    <p class="hint">Odaberi akord i vidi njegove <b>boje</b> – jazz i soul varijante – na cijelom vratu, od nižih prema višim pragovima. Brojevi u točkama su prsti.</p>
+    <h1 class="vh">Boje akorda ${en('chord extensions')}</h1>
+    <p class="hint">Odaberi akord i vidi njegove <b>boje</b> ili <b>proširenja</b> ${en('color chords, extensions')} – jazz i soul varijante – na cijelom vratu, od nižih prema višim pragovima. Svaki dijagram je jedan raspored ${en('voicing')}; brojevi u točkama su prsti ${en('fingering')}.</p>
     <div class="inv-ctl">
       ${rootSel('hRoot', C.root)}
       <label>Vrsta<span class="seg" id="hFam">${Object.entries(FAMILIES).map(([k, f]) => `<button type="button" data-v="${k}">${f.n}</button>`).join('')}</span></label>
     </div>
+    <p class="hint small-hint">Dur ${en('major')} · Mol ${en('minor')} · Dominantni ${en('dominant')}</p>
     <p class="inv-sum" id="hSum"></p>
     <div class="chips type-chips" id="hTypes"></div>
     <div class="shapes" id="hStrip"></div>
@@ -2189,8 +2226,9 @@ function viewChords(v) {
     <div id="hCoachCtx"></div>
     <div id="hFb"></div>
     <div id="hWalk"></div>
-    <section class="card"><h2>Gdje se koristi</h2><p class="hint">Isti akord ima različitu ulogu u različitim tonalitetima. Dodirni ▶ i poslušaj ga u kratkoj progresiji.</p><ul class="ulist uses" id="hUses"></ul></section>
-    <section class="card"><h2>Ljestvice preko akorda</h2><ul class="ulist uses" id="hScales"></ul></section>
+    <section class="card"><h2>Gdje se koristi ${en('harmonic function')}</h2><p class="hint">Isti akord ima različitu ulogu u različitim tonalitetima. Dodirni ▶ i poslušaj ga u kratkoj progresiji.</p><ul class="ulist uses" id="hUses"></ul></section>
+    <section class="card"><h2>Ljestvice preko akorda ${en('chord scales')}</h2><ul class="ulist uses" id="hScales"></ul></section>
+    ${glossaryHtml()}
     `;
   let list = [], sel = -1, fb = null, markStrip = () => {}, unWalk = null, cadT = null;
   const vname = vc => nn(C.root + 60) + QSUF[vc.q];
@@ -2203,10 +2241,10 @@ function viewChords(v) {
       const tones = ivs.map(i => nn(C.root + i + 60) + ' (' + (INT_NAME[qLabel(vc.q, i % 12)] || qLabel(vc.q, i % 12)) + ')');
       const L = [
         { id: 'h1', text: `${vname(vc)} – ${TYPE_INFO[vc.q] || ''}.` },
-        { id: 'h2', text: `Tonovi akorda: ${tones.join(', ')}.` },
-        { id: 'h3', text: `Ovaj oblik ima korijen na ${6 - vc.rs}. žici, oko ${vc.lo}. praga. Prsti: ${fingerText(vc.frets6, vc.fing6)}` },
+        { id: 'h2', text: `Tonovi akorda ⟦chord tones⟧: ${tones.join(', ')}.` },
+        { id: 'h3', text: `Ovaj raspored ⟦voicing⟧ ima korijen ⟦root⟧ na ${6 - vc.rs}. žici, oko ${vc.lo}. praga. Prsti ⟦fingering⟧: ${fingerText(vc.frets6, vc.fing6)}` },
         { id: 'h4', text: `Gdje ga koristiš: na primjer kao ${uses[0].label} (${uses[0].chords.map(c => c.name).join(' – ')}) ili kao ${uses[1].label}.` },
-        { id: 'h5', text: `Za solo preko njega probaj ${nn(C.root + (sc.rel || 0) + 60)} ${SCALES[sc.s].n.toLowerCase()} – ${sc.w}.` },
+        { id: 'h5', text: `Za solo preko njega ⟦chord scale⟧ probaj ${nn(C.root + (sc.rel || 0) + 60)} ${SCALES[sc.s].n.toLowerCase()} – ${sc.w}.` },
         { id: 'h6', text: C.fam === 'dur' ? `Trik: u pjesmi koju znaš zamijeni obični ${nn(C.root + 60)} s ${nn(C.root + 60)}maj7 ili ${nn(C.root + 60)}6 – odmah zvuči „jazzy”.`
           : C.fam === 'mol' ? `Trik: umjesto običnog ${nn(C.root + 60)}m probaj ${nn(C.root + 60)}m7 ili ${nn(C.root + 60)}m9 – zvuk postaje mekši, kao u soulu.`
           : `Trik: pred kraj fraze zamijeni ${nn(C.root + 60)}7 s ${nn(C.root + 60)}9 ili ${nn(C.root + 60)}13 – zvuči kao funk i jazz.` }
@@ -2232,7 +2270,7 @@ function viewChords(v) {
     if (sel < 0 || !list[sel]) { d.innerHTML = ''; return; }
     const vc = list[sel], tun = TUNING();
     const cells = vc.frets6.map((f, si) => f === 'x' ? '<span class="vx">×</span>' : `<span><b>${esc(nn(tun[si] + f))}</b><small>${esc(qLabel(vc.q, ((tun[si] + f - C.root) % 12 + 12) % 12))}</small></span>`).join('');
-    d.innerHTML = `<div class="vd-head"><b>${esc(nn(C.root + 60) + QSUF[vc.q])}</b><span>${esc(TYPE_INFO[vc.q] || '')}</span></div>
+    d.innerHTML = `<div class="vd-head"><b>${esc(nn(C.root + 60) + QSUF[vc.q])}</b>${en(TYPE_EN[vc.q] || '')}<span>${esc(TYPE_INFO[vc.q] || '')}</span></div>
       <div class="vd-notes" aria-label="Tonovi od debele prema tankoj žici">${cells}</div>
       <small>Korijen na ${6 - vc.rs}. žici · od ${vc.lo}. praga · tonovi od debele (lijevo) prema tankoj žici</small>`;
   };
