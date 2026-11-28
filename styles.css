@@ -462,3 +462,12 @@ h1 .en,h2 .en{font-family:var(--fb);font-size:15px;font-weight:500;display:inlin
   .glossary td:nth-child(2){color:var(--acc2);font-weight:600}
   .glossary td:nth-child(3){color:var(--mute);font-size:14px}
 }
+/* dodirnuta nota: tamna, da se ne miješa s korijenom */
+.mk.hit circle{fill:var(--ink);stroke:var(--acc);stroke-width:2.5}
+.mk.hit text{fill:var(--bg)}
+.scale-notes p{margin:6px 0}
+.shape-box{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:2px solid var(--acc);border-radius:16px;padding:12px 14px;margin:0 0 12px}
+.shape-box p{margin:4px 0;font-size:15px}
+.shape-box .btn{margin-top:6px}
+#sShapes.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.shape-box .cbox{flex:none;width:108px;height:auto}
