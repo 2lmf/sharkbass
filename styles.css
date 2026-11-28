@@ -442,3 +442,7 @@ body.hyper .no-hyper{display:none!important}
 .ctx-coach .say-text{margin:10px 0 2px;font-size:15px}
 .ctx-coach .say-text p{margin:6px 0;padding:2px 6px;border-radius:8px;transition:background .25s,box-shadow .25s}
 .small-hint{font-size:14px;margin:2px 0 6px}
+.grp-wrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px}
+.grp-wrap button{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:600;cursor:pointer;color:var(--mute)}
+.grp-wrap button.on{background:var(--card);color:var(--ink);border-color:var(--acc)}
+.grp-l{font-size:13px;color:var(--mute);width:100%;margin-top:2px}

@@ -1602,7 +1602,7 @@ function findShapes(root, iv, strings, maxFret = 15) {
   const cur = [];
   const rec = j => {
     if (j === k) {
-      if (new Set(cur.map(c => c.idx)).size !== k) return;
+      if (new Set(cur.map(c => c.idx)).size !== iv.length) return;   // svi tonovi akorda (na 4 žice trozvuk ima jedan udvojen)
       const fr = cur.map(c => c.f), pressed = fr.filter(f => f > 0);
       const lo = pressed.length ? Math.min(...pressed) : 0, hi = pressed.length ? Math.max(...pressed) : 0;
       if (hi - lo > 3) return;                         // najviše 4 praga raspona
@@ -1641,18 +1641,31 @@ function cagedShapes(root, q) {
 }
 const frets6 = (shape, strings) => { const a = TUNING().map(() => 'x'); strings.forEach((si, j) => { a[si] = shape.frets[j]; }); return a; };
 const shapeMidis = f6 => f6.map((f, si) => f === 'x' ? null : TUNING()[si] + f).filter(m => m != null);
-const slash = (root, q, iv, bassIdx) => nn(root + 60) + QSUF[q] + (bassIdx ? '/' + nn(root + iv[bassIdx] + 60) : '');
+// pravopis tona akorda po intervalu (terca od D je F#, septima od C je B♭); neobične oznake (E#, C♭, ##) izbjegavamo
+const LETS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], LETPC = [0, 2, 4, 5, 7, 9, 11];
+const DEG_OF = { 0: 1, 1: 2, 2: 2, 3: 3, 4: 3, 5: 4, 6: 5, 7: 5, 8: 5, 9: 6, 10: 7, 11: 7 };
+const toDisplay = intl => { let n = intl; if (S.settings.hName) { if (n === 'B') n = 'H'; else if (n === 'Bb') n = 'B'; } return n.replace(/(.)b$/, '$1♭'); };
+function spellTone(root, semis, flat) {
+  const rootIntl = flat ? FLATS[((root % 12) + 12) % 12] : NAMES[((root % 12) + 12) % 12];
+  const li = LETS.indexOf(rootIntl[0]), deg = DEG_OF[((semis % 12) + 12) % 12];
+  const L = LETS[(li + deg - 1) % 7], target = ((root + semis) % 12 + 12) % 12, d = (target - LETPC[LETS.indexOf(L)] + 12) % 12;
+  const acc = d === 0 ? '' : d === 1 ? '#' : d === 11 ? 'b' : null, nm = acc == null ? null : L + acc;
+  if (!nm || ['E#', 'B#', 'Cb', 'Fb'].includes(nm)) return nName(target, flat);
+  return toDisplay(nm);
+}
+const slash = (root, q, iv, bassIdx, flat) => nName(root, flat) + QSUF[q] + (bassIdx ? '/' + spellTone(root, iv[bassIdx], flat) : '');
 const notePc = (L, a) => { let pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: S.settings.hName ? 10 : 11, H: 11 }[L.toUpperCase()]; if (a === '#') pc++; if (a === 'b' || a === '♭') pc--; return (pc + 12) % 12; };
 function parseChordSym(sym) {
-  const m = String(sym).trim().match(/^([A-Ha-h])(#|b|♭)?(maj7|m7b5|m7|dim|aug|m|7)?(?:\/([A-Ha-h])(#|b|♭)?)?$/);
+  const m = String(sym).trim().match(/^([A-Ha-h])(#|b|♭)?(maj7|m7b5|m7♭5|m7|dim|aug|m|7)?(?:\/([A-Ha-h])(#|b|♭)?)?$/);
   if (!m) return null;
-  const pc = notePc(m[1], m[2]), q = m[3] || '';
+  const pc = notePc(m[1], m[2]), q = (m[3] || '').replace('♭', 'b');
   const bass = m[4] ? notePc(m[4], m[5]) : null;
-  return { root: pc, q, bass, name: nn(pc + 60) + QSUF[q] + (bass != null && bass !== pc ? '/' + nn(bass + 60) : '') };
+  const flat = m[2] === 'b' || m[2] === '♭' || m[5] === 'b' || m[5] === '♭' || (S.settings.hName && /^b$/i.test(m[1]));
+  return { root: pc, q, bass, flat, name: nName(pc, flat) + QSUF[q] + (bass != null && bass !== pc ? '/' + nName(bass, flat) : '') };
 }
 // najbliži obrati kroz progresiju (dinamičko programiranje):
 // „ruka” = najmanje pomicanja prstiju, „bas” = najglađa bas linija (najmanji skokovi najnižeg tona)
-function leadPath(chords, strings, mode = 'hand') {
+function leadPath(chords, strings, mode = 'hand', inv = 1) {
   // „C C/E”: ako je uz isti akord zadan obrat, neoznačeni susjed je u temeljnom položaju
   chords = chords.map((c, i) => {
     const nb = [chords[i - 1], chords[i + 1]].find(d => d && d.root === c.root && d.q === c.q && d.bass != null && d.bass !== d.root);
@@ -1663,6 +1676,8 @@ function leadPath(chords, strings, mode = 'hand') {
     if (iv.length > strings.length) iv = [iv[0], iv[1], iv[3]];   // septakord na 3 žice: 1 – 3 – 7
     let l = findShapes(c.root, iv, strings).map(s => Object.assign({ iv, c }, s));
     if (c.bass != null) l = l.filter(s => (c.root + iv[s.bass]) % 12 === c.bass);   // zadani bas, npr. C/E
+    else if (mode === 'root') l = l.filter(s => s.bass === 0);
+    else if (mode === 'same') l = l.filter(s => s.bass === Math.min(inv, iv.length - 1));
     return l;
   });
   if (lists.some(l => !l.length)) return null;
@@ -1671,9 +1686,12 @@ function leadPath(chords, strings, mode = 'hand') {
   const move = mode === 'bass' ? (a, b) => 3 * Math.abs(low(a) - low(b)) + hand(a, b) : hand;
   // kod glatkog basa akord bez zadanog basa najradije je u temeljnom položaju
   const pen = s => mode === 'bass' && s.c.bass == null && s.bass !== 0 ? 5 : 0;
-  let best = lists[0].map(s => ({ cost: pen(s), path: [s] }));
+  // „isti obrat”: kreni nisko i penji se uz vrat (silazak je skup)
+  const step = mode === 'same' ? (a, b) => hand(a, b) + (b.avg < a.avg - 0.01 ? 25 : 0) : move;
+  const start = s => pen(s) + (mode === 'same' ? s.avg : 0);
+  let best = lists[0].map(s => ({ cost: start(s), path: [s] }));
   for (let i = 1; i < lists.length; i++) {
-    best = lists[i].map(s => { let m = null; best.forEach(p => { const c = p.cost + move(p.path[p.path.length - 1], s) + pen(s); if (!m || c < m.cost) m = { cost: c, path: p.path.concat([s]) }; }); return m; });
+    best = lists[i].map(s => { let m = null; best.forEach(p => { const c = p.cost + step(p.path[p.path.length - 1], s) + pen(s); if (!m || c < m.cost) m = { cost: c, path: p.path.concat([s]) }; }); return m; });
   }
   const res = best.reduce((a, b) => (b.cost < a.cost ? b : a));
   res.hand = res.path.slice(1).reduce((t, s, i) => t + hand(res.path[i], s), 0);
@@ -1681,7 +1699,22 @@ function leadPath(chords, strings, mode = 'hand') {
   return res;
 }
 const walkStops = new Set();
-const PROG_PRESETS = ['C Am F G', 'C C/E F G', 'C G/B Am F', 'C/G G C', 'Am Dm/F E', 'G Em C D', 'Am F C G', 'Dm7 G7 Cmaj7'];
+// gotove progresije: obrasci iz literature o obratima (bas linije, kadence, jazz standard)
+function leadPresets() {
+  const fl = p => nName(p, true), H = nn(11);
+  const autumn = [[0, 'm7'], [5, '7'], [10, 'maj7'], [3, 'maj7'], [9, 'm7b5'], [2, '7'], [7, 'm7'], [7, 'm7']].map(([p, q]) => fl(p) + (q === 'm7b5' ? 'm7b5' : QSUF[q])).join(' ');
+  return [
+    { t: 'C Am F G' },
+    { t: 'C C/E F G', mode: 'bass', note: 'Bas se penje C – E – F – G; isti obrazac (I – I⁶ – IV – V) čuje se u pjesmi „Thinking Out Loud”.' },
+    { t: 'G C D/F# G', mode: 'bass', note: 'D/F# je 1. obrat: F# je samo pola tona ispod G, pa bas glatko „upada” u G.' },
+    { t: `C G/${H} Am F`, mode: 'bass', note: 'Silazni bas C – ' + H + ' – A: jedan od najčešćih pop i balada obrazaca.' },
+    { t: 'C/G G C', mode: 'bass', note: 'Kadencijski 6/4: C/G i G dijele bas G, a gornji glasovi se razriješe na G pa na C.' },
+    { t: 'Am Dm/F E', mode: 'bass', note: 'Frigijska polukadenca u molu: bas pada pola tona (F – E) i fraza stane na E.' },
+    { t: `C Dm Em F G Am ${H}dim C`, mode: 'same', inv: 1, grp: 1, label: 'Akordi C-dura u 1. obratu', note: 'Akordi ljestvice u istom obratu: isti oblik se penje uz vrat. Ponovi u temeljnom i 2. obratu.' },
+    { t: 'Dm7 G7 Cmaj7', grp: 4, label: 'ii – V – I (septakordi)', note: `Usporedi s „Bez obrata”. S obratima terca Dm7 (F) ostaje i postaje septima G7, a septima Dm7 (C) padne pola tona na tercu G7 (${H}); zatim septima G7 (F) padne na tercu Cmaj7 (E), a terca G7 (${H}) ostaje kao septima Cmaj7.` },
+    { t: autumn, grp: 4, label: 'Autumn Leaves (8 taktova)', note: 'Jazz standard: cijelih osam taktova u jednom dijelu vrata, samo najbližim obratima.' }
+  ];
+}
 
 function viewInversions(v) {
   if (!isGtr()) { location.hash = 'lekcije'; return null; }
@@ -1693,7 +1726,8 @@ function viewInversions(v) {
       <p><b>Oznake:</b> obrat se piše kao akord s basom iza kose crte – <b>C/E</b>, <b>C/G</b>, <b>C7/B♭</b> – ili brojkama uz stupanj: <b>I⁶</b> (1. obrat), <b>I⁶₄</b> (2. obrat), a kod septakorda <b>V⁶₅</b>, <b>V⁴₃</b> i <b>V⁴₂</b>.</p>
       <p><b>Zašto obrati?</b> Obrnuti akordi su manje stabilni od temeljnog položaja, pa daju osjećaj kretanja. Omogućuju glatku bas liniju (korak po korak umjesto skokova) i osvježe akord koji dugo traje.</p>
       <p><b>Česti obrasci</b> (probaj ih u kartici Progresija): <b>C – C/E – F – G</b> – bas se penje korak po korak, kao u „Thinking Out Loud”; <b>C/G – G – C</b> – kadencijski 6/4, bas stoji na G; <b>Am – Dm/F – E</b> – frigijska polukadenca u molu, bas pada pola tona na E.</p>
-      <p>Na gitari se svaki obrat svira na drugom mjestu vrata – zato isti akord možeš uhvatiti na 4–7 mjesta i birati onaj najbliži ruci.</p>
+      <p>Na gitari se svaki obrat svira na drugom mjestu vrata – zato isti akord možeš uhvatiti na 4–7 mjesta i birati onaj najbliži ruci. I otvoreni akordi (npr. E-dur) zapravo su sastavljeni od manjih obrnutih trozvuka s udvojenim tonovima.</p>
+      <p><b>Kako vježbati:</b> 1) akorde ljestvice u istom obratu, jedan za drugim uz vrat; 2) cijelu progresiju ili standard (npr. „Autumn Leaves”) u jednom dijelu vrata, samo najbližim obratima; 3) ii – V – I s obratima pa bez njih – i usporedi zvuk.</p>
     </details>
     <div class="seg wide" id="invTabs" role="tablist"><button data-v="inv">Obrati</button><button data-v="caged">CAGED</button><button data-v="lead">Progresija</button><button data-v="quiz">Kviz</button></div>
     <div id="invBody"></div>`;
@@ -1890,49 +1924,73 @@ function invCagedView(b) {
 
 function invLeadView(b) {
   const I = S.inv;
+  const ALLG = INV_GROUPS3.concat(INV_GROUPS4);
+  if (!(I.pgrp >= 0 && I.pgrp < ALLG.length)) I.pgrp = 0;
+  if (!['hand', 'bass', 'same', 'root'].includes(I.pmode)) I.pmode = 'hand';
+  if (!(I.pinv >= 0 && I.pinv <= 3)) I.pinv = 1;
+  const G = () => ALLG[I.pgrp];
+  const presets = leadPresets();
   b.innerHTML = `
-    <p class="hint">Upiši akorde (npr. <b>C Am F G</b>), a aplikacija za svaki odabere <b>obrat najbliži prethodnom</b> – ruka se pomiče što manje. Tako zvuče profesionalni gitaristi.</p>
-    <div class="chips" id="lPre">${PROG_PRESETS.map(p => `<button type="button">${esc(p.replace(/\bB/g, nn(11)))}</button>`).join('')}</div>
+    <p class="hint">Upiši akorde (npr. <b>C Am F G</b>), a aplikacija za svaki odabere obrat prema cilju koji izabereš – najčešće <b>najbliži prethodnom</b>, da se ruka pomiče što manje.</p>
+    <div class="chips" id="lPre">${presets.map((p, i) => `<button type="button" data-i="${i}">${esc(p.label || p.t)}</button>`).join('')}</div>
     <form class="inv-ctl" id="lForm"><label class="grow">Akordi<input id="lIn" type="text" autocomplete="off" spellcheck="false" value="${esc(I.prog)}"></label><button class="btn primary">Pronađi put</button></form>
-    <div class="seg wide grp" id="lGrp">${INV_GROUPS3.map((g, i) => `<button type="button" data-v="${i}">${esc(gname(g))}</button>`).join('')}</div>
-    <div class="inv-ctl"><label>Cilj<span class="seg" id="lMode"><button type="button" data-v="hand">Mirna ruka</button><button type="button" data-v="bass">Glatki bas</button></span></label></div>
-    <p class="hint small-hint">Možeš zadati i bas: <b>C/E</b> znači C-dur s E u basu (1. obrat).</p>
+    <div class="grp-wrap" id="lGrp">
+      <span class="grp-l">Tri žice</span>${INV_GROUPS3.map((g, i) => `<button type="button" data-v="${i}">${esc(gname(g))}</button>`).join('')}
+      <span class="grp-l">Četiri žice</span>${INV_GROUPS4.map((g, i) => `<button type="button" data-v="${i + INV_GROUPS3.length}">${esc(gname(g))}</button>`).join('')}
+    </div>
+    <div class="inv-ctl">
+      <label>Cilj<span class="seg" id="lMode"><button type="button" data-v="hand">Mirna ruka</button><button type="button" data-v="bass">Glatki bas</button><button type="button" data-v="same">Isti obrat</button><button type="button" data-v="root">Bez obrata</button></span></label>
+      <label id="lInvL">Obrat<span class="seg" id="lInv">${INV_NAMES.map((n, i) => `<button type="button" data-v="${i}">${i ? i + '.' : 'Temeljni'}</button>`).join('')}</span></label>
+    </div>
+    <p class="hint small-hint">Možeš zadati i bas: <b>C/E</b> znači C-dur s E u basu (1. obrat). „Bez obrata” služi za usporedbu – poslušaj koliko je grublje.</p>
     <p class="inv-sum" id="lSum"></p>
     <div class="shapes" id="lStrip"></div>
     <div id="lFb"></div>
     <div id="lCoach"></div>
     <div id="lWalk"></div>`;
-  let path = [], sel = -1, fb = null, markStrip = () => {}, unWalk = null, res = null, chords = [];
-  if (I.pmode !== 'bass') I.pmode = 'hand';
+  let path = [], sel = -1, fb = null, markStrip = () => {}, unWalk = null, res = null, chords = [], flat = false;
+  const sl = sh => slash(sh.c.root, sh.c.q, sh.iv, sh.bass, flat);
+  const bassNames = () => path.map(sh => spellTone(sh.c.root, sh.iv[sh.bass], flat));
+  const INV_LOC = ['temeljnom položaju', '1. obratu', '2. obratu', '3. obratu'];
+  const MODE_TXT = {
+    hand: () => `Cilj je mirna ruka: prsti se ukupno pomiču samo ${pragova(res.hand)}. Tonovi zajednički susjednim akordima ostaju na mjestu, a ostali se pomaknu za ton ili pola tona.`,
+    bass: () => `Cilj je glatki bas: najniži ton ide ${bassNames().join(' – ')}, korak po korak umjesto skokova. Ruka se pritom pomiče ukupno ${pragova(res.hand)}.`,
+    same: () => `Svaki akord je u ${INV_LOC[I.pinv]}. Tako jedan oblik vježbaš kroz cijelu progresiju – kod akorda ljestvice penješ se njime uz vrat.`,
+    root: () => `Ovo su svi akordi u temeljnom položaju, bez obrata – ruka se pomiče ${pragova(res.hand)}. Usporedi sa „Mirnom rukom”: obrati zvuče glađe jer glasovi klize umjesto da skaču.`
+  };
   const coach = ctxCoach($('#lCoach', b), {
     intro: 'Objasnit ću ti zašto su izabrani baš ovi obrati i što se događa s glasovima.',
     lines: () => {
       if (!res) return [{ id: 'l1', text: 'Upiši ili odaberi progresiju pa ću ti objasniti put kroz akorde.' }];
-      const g = INV_GROUPS3[I.pgrp];
-      const L = [{ id: 'l1', text: `Za ${chords.map(c => c.name).join(' – ')} na žicama ${gname(g)} izabrani su: ${path.map(sh => slash(sh.c.root, sh.c.q, sh.iv, sh.bass) + ' (' + INV_NAMES[sh.bass].toLowerCase() + ')').join(', ')}.` }];
-      L.push({ id: 'l2', text: I.pmode === 'bass'
-        ? `Cilj je glatki bas: najniži ton ide ${res.bassLine.map(pc => nn(pc + 60)).join(' – ')}, korak po korak umjesto skokova. Ruka se pritom pomiče ukupno ${pragova(res.hand)}.`
-        : `Cilj je mirna ruka: prsti se ukupno pomiču samo ${pragova(res.hand)}. Tonovi koji su zajednički susjednim akordima ostaju na mjestu, a ostali se pomaknu za ton ili pola tona.` });
+      const L = [{ id: 'l1', text: `Za ${chords.map(c => c.name).join(' – ')} na žicama ${gname(G())} izabrani su: ${path.map(sh => sl(sh) + ' (' + INV_NAMES[sh.bass].toLowerCase() + ')').join(', ')}.` }];
+      L.push({ id: 'l2', text: MODE_TXT[I.pmode]() });
       const sh = path[sel];
-      if (sh) L.push({ id: 'l3', text: `${slash(sh.c.root, sh.c.q, sh.iv, sh.bass)}: ${INV_USE[sh.bass]}` });
+      if (sh) L.push({ id: 'l3', text: `${sl(sh)}: ${INV_USE[sh.bass]}` });
+      const pr = presets.find(p => p.t === I.prog);
+      if (pr && pr.note) L.push({ id: 'l5', text: pr.note });
       L.push({ id: 'l4', text: 'Odsviraj šetnju uz metronom i slušaj najviši ton – on tvori melodiju koja klizi kroz progresiju.' });
       return L;
     },
     topic: () => ({ key: 'lead-' + I.prog + '-' + I.pgrp + '-' + I.pmode, title: `Progresija ${chords.map(c => c.name).join(' – ')}`,
       chips: ['Zašto baš ovi obrati?', 'Kako ovo zvuči u pjesmi?', 'Kako dodati bas liniju?', 'Daj mi sličnu progresiju'],
-      ctx: () => `UČENIK GLEDA: najbliže obrate za progresiju ${chords.map(c => c.name).join(' – ')} na žicama ${gname(INV_GROUPS3[I.pgrp])}, cilj: ${I.pmode === 'bass' ? 'glatki bas' : 'najmanje pomicanja ruke'}. Put: ${path.map(sh => slash(sh.c.root, sh.c.q, sh.iv, sh.bass) + ' [' + frets6(sh, INV_GROUPS3[I.pgrp].s).join('-') + ']').join(' → ')}.` })
+      ctx: () => `UČENIK GLEDA: obrate za progresiju ${chords.map(c => c.name).join(' – ')} na žicama ${gname(G())}, cilj: ${{ hand: 'najmanje pomicanja ruke', bass: 'glatki bas', same: 'svi u istom obratu (' + INV_NAMES[I.pinv] + ')', root: 'svi u temeljnom položaju (za usporedbu)' }[I.pmode]}. Put: ${path.map(sh => sl(sh) + ' [' + frets6(sh, G().s).join('-') + ']').join(' → ')}.` })
   });
   const marks = () => {
     const ms = [];
-    path.forEach((sh, k) => { if (sel >= 0 && k !== sel) return; const g = INV_GROUPS3[I.pgrp].s; sh.frets.forEach((f, j) => ms.push({ si: g[j], f, cls: toneCls(sh.iv, sh.tones[j]) + (k === sel ? ' sel' : ''), label: nn(sh.c.root + sh.iv[sh.tones[j]] + 60) })); });
+    path.forEach((sh, k) => { if (sel >= 0 && k !== sel) return; const g = G().s; sh.frets.forEach((f, j) => ms.push({ si: g[j], f, cls: toneCls(sh.iv, sh.tones[j]) + (k === sel ? ' sel' : ''), label: nn(sh.c.root + sh.iv[sh.tones[j]] + 60) })); });
     return ms;
   };
-  const pick = (i, sound = true) => { sel = i; markStrip(i); fb.draw(); coach.refresh(); if (i >= 0 && sound && audio()) strum(shapeMidis(frets6(path[i], INV_GROUPS3[I.pgrp].s)).map((m, j) => ({ m, key: 's' + j })), ctx.currentTime + 0.03, 1.6, 0.5, 'gtr'); };
+  const pick = (i, sound = true) => { sel = i; markStrip(i); fb.draw(); coach.refresh(); if (i >= 0 && sound && audio()) strum(shapeMidis(frets6(path[i], G().s)).map((m, j) => ({ m, key: 's' + j })), ctx.currentTime + 0.03, 1.6, 0.5, 'gtr'); };
   const build = () => {
     $$('#lGrp button', b).forEach(x => x.classList.toggle('on', +x.dataset.v === I.pgrp));
     $$('#lMode button', b).forEach(x => x.classList.toggle('on', x.dataset.v === I.pmode));
-    const toks = I.prog.split(/[\s,–—]+/).filter(Boolean).slice(0, 12);
+    $('#lInvL', b).hidden = I.pmode !== 'same';
+    $$('#lInv button', b).forEach(x => { x.classList.toggle('on', +x.dataset.v === I.pinv); x.hidden = +x.dataset.v === 3 && G().s.length < 4; });
+    if (I.pinv === 3 && G().s.length < 4) I.pinv = 2;
+    const toks = I.prog.split(/[\s,–—]+/).filter(Boolean).slice(0, 16);
     chords = toks.map(parseChordSym);
+    flat = chords.some(c => c && c.flat);
+    chords = chords.map(c => c && Object.assign({}, c, { name: nName(c.root, flat) + QSUF[c.q] + (c.bass != null && c.bass !== c.root ? '/' + nName(c.bass, flat) : '') }));
     const bad = toks.filter((t, i) => !chords[i]);
     if (!toks.length || bad.length) {
       $('#lSum', b).innerHTML = bad.length ? `Ne prepoznajem: <b>${bad.map(esc).join(', ')}</b>. Piši npr. C, Am, F#m, G7, Cmaj7, Bm7b5, C/E.` : 'Upiši barem jedan akord.';
@@ -1941,28 +1999,36 @@ function invLeadView(b) {
       coach.refresh();
       return;
     }
-    const g = INV_GROUPS3[I.pgrp]; res = leadPath(chords, g.s, I.pmode);
+    const g = G(); res = leadPath(chords, g.s, I.pmode, I.pinv);
     path = res ? res.path : []; sel = -1;
-    const shell = chords.some(c => QUALS[c.q].iv.length > 3);
+    const shell = g.s.length === 3 && chords.some(c => QUALS[c.q].iv.length > 3), dbl = g.s.length === 4 && chords.some(c => QUALS[c.q].iv.length === 3);
+    const bassTxt = res ? bassNames().map(esc).join(' – ') : '';
     $('#lSum', b).innerHTML = res
-      ? (I.pmode === 'bass'
-          ? `Bas linija na žicama <b>${esc(gname(g))}</b>: <b>${res.bassLine.map(pc => esc(nn(pc + 60))).join(' – ')}</b>; ruka se pomiče ${pragova(res.hand)}.`
-          : `Put na žicama <b>${esc(gname(g))}</b>: ukupno <b>${pragova(res.hand)}</b> pomicanja prstiju; bas ide ${res.bassLine.map(pc => esc(nn(pc + 60))).join(' – ')}.`)
+      ? ({ hand: `Put na žicama <b>${esc(gname(g))}</b>: ukupno <b>${pragova(res.hand)}</b> pomicanja prstiju; bas ide ${bassTxt}.`,
+           bass: `Bas linija na žicama <b>${esc(gname(g))}</b>: <b>${bassTxt}</b>; ruka se pomiče ${pragova(res.hand)}.`,
+           same: `Svi akordi su u <b>${esc(INV_LOC[I.pinv])}</b> na žicama <b>${esc(gname(g))}</b>; bas ide ${bassTxt}.`,
+           root: `Bez obrata (za usporedbu): ruka se pomiče <b>${pragova(res.hand)}</b>.` })[I.pmode]
         + (shell ? ' Septakordi su na tri žice svirani kao 1 – 3 – 7 (bez kvinte).' : '')
-      : 'Za ove akorde (ili zadani bas) nema oblika na odabranim žicama – probaj drugu grupu žica.';
-    if (!res) { res = null; }
-    const items = path.map(sh => ({ name: slash(sh.c.root, sh.c.q, sh.iv, sh.bass), frets6: frets6(sh, g.s), cap: slash(sh.c.root, sh.c.q, sh.iv, sh.bass), sub: INV_NAMES[sh.bass] + (figOf(sh.iv.length, sh.bass) ? ' · ' + figOf(sh.iv.length, sh.bass) : '') }));
+        + (dbl ? ' Trozvuci na četiri žice imaju jedan ton udvojen.' : '')
+      : (I.pmode === 'same' ? `Neki akord nema ${INV_NAMES[I.pinv].toLowerCase()} na ovim žicama – probaj drugi obrat ili grupu žica.` : 'Za ove akorde (ili zadani bas) nema oblika na odabranim žicama – probaj drugu grupu žica.');
+    const items = path.map(sh => ({ name: sl(sh), frets6: frets6(sh, g.s), cap: sl(sh), sub: INV_NAMES[sh.bass] + (figOf(sh.iv.length, sh.bass) ? ' · ' + figOf(sh.iv.length, sh.bass) : '') }));
     markStrip = shapeStrip($('#lStrip', b), items, i => pick(i));
     if (!fb) fb = wideFb($('#lFb', b), marks); else fb.draw();
     if (unWalk) unWalk();
-    unWalk = items.length ? walkCard($('#lWalk', b), { title: `Progresija: ${chords.map(c => c.name).join(' – ')}`, desc: 'Najbliži obrati jedan za drugim. Slušaj kako glasovi klize.', items, bpm: 70, recKey: `lead-${I.pgrp}-${I.prog}`, onStep: i => pick(i, false) }) : null;
+    unWalk = items.length ? walkCard($('#lWalk', b), { title: `Progresija: ${chords.map(c => c.name).join(' – ')}`, desc: 'Obrati jedan za drugim. Slušaj kako glasovi klize.', items, bpm: 70, recKey: `lead-${I.pgrp}-${I.prog}`, onStep: i => pick(i, false) }) : null;
     if (!items.length) $('#lWalk', b).innerHTML = '';
     coach.refresh();
   };
   $('#lForm', b).addEventListener('submit', e => { e.preventDefault(); I.prog = $('#lIn', b).value.trim(); if (I.prog.includes('/')) I.pmode = 'bass'; save(); build(); });
-  $('#lPre', b).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; I.prog = x.textContent; $('#lIn', b).value = I.prog; if (I.prog.includes('/')) I.pmode = 'bass'; save(); build(); });
+  $('#lPre', b).addEventListener('click', e => {
+    const x = e.target.closest('button'); if (!x) return; const p = presets[+x.dataset.i];
+    I.prog = p.t; $('#lIn', b).value = I.prog;
+    I.pmode = p.mode || (p.t.includes('/') ? 'bass' : 'hand'); if (p.inv != null) I.pinv = p.inv; if (p.grp != null) I.pgrp = p.grp;
+    save(); build();
+  });
   $('#lGrp', b).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; I.pgrp = +x.dataset.v; save(); build(); });
   $('#lMode', b).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; I.pmode = x.dataset.v; save(); build(); });
+  $('#lInv', b).addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; I.pinv = +x.dataset.v; save(); build(); });
   build();
   return () => { if (unWalk) unWalk(); coach.destroy(); };
 }
