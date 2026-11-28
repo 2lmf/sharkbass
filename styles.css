@@ -439,3 +439,6 @@ body.hyper .no-hyper{display:none!important}
 .playmini.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .uses .btn{flex:none}
 .shape .cbox{margin-bottom:2px}
+.ctx-coach .say-text{margin:10px 0 2px;font-size:15px}
+.ctx-coach .say-text p{margin:6px 0;padding:2px 6px;border-radius:8px;transition:background .25s,box-shadow .25s}
+.small-hint{font-size:14px;margin:2px 0 6px}
